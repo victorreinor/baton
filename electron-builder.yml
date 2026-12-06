@@ -8,6 +8,8 @@ files:
   - package.json
 asarUnpack:
   - node_modules/node-pty/**
+  - node_modules/koffi/**
+  - node_modules/@koromix/**
 mac:
   category: public.app-category.developer-tools
   icon: build/icon.icns

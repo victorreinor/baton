@@ -19,6 +19,7 @@
     "install:mac": "sh scripts/install-mac.sh"
   },
   "dependencies": {
+    "koffi": "^3.4.1",
     "node-pty": "^1.1.0"
   },
   "devDependencies": {

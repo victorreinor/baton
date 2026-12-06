@@ -1,14 +1,14 @@
 export type ThemeName = 'dark' | 'light' | 'system'
 
-export type BlurMaterial = 'under-window' | 'sidebar' | 'hud' | 'fullscreen-ui' | 'window' | 'content'
 
 export interface Settings {
   theme: ThemeName
   /** Opacidade do fundo da janela, de 0.3 a 1. O texto fica sempre opaco. */
   opacity: number
-  /** Desfoque do que está atrás da janela (macOS). */
-  blur: boolean
-  blurMaterial: BlurMaterial
+  /** Desfoque do que está atrás da janela, de 0 a 100 (macOS). */
+  blurAmount: number
+  /** Cor do fundo no tema escuro, em hex. Vazio = a do tema. */
+  backgroundColor: string
   fontFamily: string
   fontSize: number
   lineHeight: number
@@ -26,8 +26,8 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   opacity: 0.9,
-  blur: true,
-  blurMaterial: 'under-window',
+  blurAmount: 20,
+  backgroundColor: '',
   fontFamily: '"FiraCode Nerd Font", "JetBrains Mono", "MesloLGS NF", Menlo, "DejaVu Sans Mono", monospace',
   fontSize: 13,
   lineHeight: 1.25,
@@ -69,6 +69,8 @@ export interface Workspace {
   tabs: TabInfo[]
   activeTabId?: string
   editorWidth?: number
+  /** Barra lateral recolhida (⌘B). */
+  sidebarHidden?: boolean
   /** Duas abas lado a lado: a da esquerda e a da direita. */
   split?: { a: string; b: string }
 }
@@ -138,6 +140,7 @@ export type MenuCommand =
   | 'new-project'
   | 'settings'
   | 'toggle-editor'
+  | 'toggle-sidebar'
   | 'clear'
   | 'font-bigger'
   | 'font-smaller'

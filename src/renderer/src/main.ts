@@ -498,6 +498,7 @@ function openMainPalette(): void {
     ['Retomar sessão do Claude…', 'history', k('⌘⇧T', 'Ctrl+Shift+Alt+T'), () => openResume(), 'resume conversa antiga'],
     ['Ir para a próxima sessão esperando você', 'jump', k('⌘J', 'Ctrl+Shift+J'), nextWaiting],
     [split ? 'Juntar a tela (uma aba só)' : 'Dividir tela', 'split', k('⌘D', 'Ctrl+Shift+D'), () => void toggleSplit()],
+    [ws.sidebarHidden ? 'Mostrar a barra lateral' : 'Esconder a barra lateral', 'sidebar', k('⌘B', 'Ctrl+Shift+B'), toggleSidebar, 'recolher menu lateral abas'],
     [editor.visible ? 'Esconder o editor' : 'Mostrar o editor', 'editor', k('⌘E', 'Ctrl+Shift+E'), () => editor.toggle()],
     ['Abrir pasta numa aba nova…', 'folder', k('⌘⇧O', 'Ctrl+Shift+O'), () => void openFolder()],
     ['Renomear aba', 'command', k('⌘⇧R', 'Ctrl+Shift+R'), () => ws.activeTabId && startRename('tab', ws.activeTabId)],
@@ -655,6 +656,8 @@ function renameInput(initial: string, commit: (v: string | null) => void): HTMLI
 }
 
 function startRename(kind: 'tab' | 'project', id: string): void {
+  // O campo de renomear fica na barra lateral: se ela está recolhida, aparece.
+  if (ws.sidebarHidden) toggleSidebar()
   renaming = { kind, id }
   renderSidebar(true)
 }
@@ -678,6 +681,8 @@ function renderSidebar(force = false): void {
       const shown = matches(p.name) ? tabs : tabs.filter((t) => matches(tabLabel(t)))
       if (filter && !shown.length && !matches(p.name)) return null
       const branch = projectBranch.get(p.id)
+      // Com várias abas no grupo, a branch ao lado do nome parece ser de uma delas: fica só no título (e no cabeçalho da aba).
+      const showBranch = !!branch && tabs.length === 1
       const isRenaming = renaming?.kind === 'project' && renaming.id === p.id
 
       const section: HTMLElement = h(
@@ -704,7 +709,7 @@ function renderSidebar(force = false): void {
             {
               class: 'project-toggle',
               'aria-expanded': String(!p.collapsed),
-              title: tilde(p.path),
+              title: [tilde(p.path), branch].filter(Boolean).join(' · '),
               onclick: () => {
                 p.collapsed = !p.collapsed
                 save()
@@ -719,7 +724,7 @@ function renderSidebar(force = false): void {
                   save()
                 })
               : h('span', { class: 'project-name' }, p.name),
-            branch ? h('span', { class: 'project-branch mono' }, branch) : null
+            showBranch ? h('span', { class: 'project-branch mono' }, branch) : null
           ),
           h(
             'button',
@@ -893,9 +898,21 @@ function renderQuota(): void {
 function renderHeader(): void {
   const t = activeTab()
   const split = !!validSplit()
+  const sidebarKey = isMac() ? '⌘B' : 'Ctrl+Shift+B'
   const actions = h(
     'div',
     { class: 'header-actions' },
+    h(
+      'button',
+      {
+        class: `ib${ws.sidebarHidden ? '' : ' on'}`,
+        'aria-label': 'Mostrar ou esconder a barra lateral',
+        title: `${ws.sidebarHidden ? 'Mostrar' : 'Esconder'} a barra lateral (${sidebarKey})`,
+        'aria-pressed': String(!ws.sidebarHidden),
+        onclick: toggleSidebar
+      },
+      icon('sidebar', 16)
+    ),
     h(
       'button',
       {
@@ -1038,13 +1055,35 @@ async function projectMenu(p: Project): Promise<void> {
 
 function applySettings(): void {
   document.documentElement.style.setProperty('--a', String(settings.opacity))
+  applyBackground()
   for (const v of views.values()) v.applySettings(settings)
+}
+
+/** A cor escolhida vale só no tema escuro; no claro, fica a do CSS. */
+function applyBackground(): void {
+  const hex = !isLightTheme() && /^#[0-9a-f]{6}$/i.test(settings.backgroundColor) ? settings.backgroundColor : null
+  const style = document.documentElement.style
+  if (!hex) style.removeProperty('--bg')
+  else style.setProperty('--bg', [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' '))
 }
 
 function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch }
   void api.setSettings(settings)
   applySettings()
+}
+
+function applySidebar(): void {
+  $('app').classList.toggle('sidebar-hidden', !!ws.sidebarHidden)
+}
+
+function toggleSidebar(): void {
+  ws.sidebarHidden = !ws.sidebarHidden
+  // Recolher com o foco na busca deixaria o teclado preso num campo invisível.
+  if (ws.sidebarHidden && sidebarEl.contains(document.activeElement)) activeView()?.focus()
+  applySidebar()
+  save()
+  renderHeader()
 }
 
 function toggleSettings(): void {
@@ -1106,6 +1145,8 @@ function handleMenu(cmd: MenuCommand): void {
       return void openFolder()
     case 'settings':
       return toggleSettings()
+    case 'toggle-sidebar':
+      return toggleSidebar()
     case 'toggle-editor':
       editor.toggle()
       if (!editor.visible) activeView()?.focus()
@@ -1163,6 +1204,7 @@ async function init(): Promise<void> {
   })
 
   buildSidebarFrame()
+  applySidebar()
   setupDrop()
 
   api.onData((id, data) => views.get(id)?.write(data))
@@ -1185,6 +1227,7 @@ async function init(): Promise<void> {
   // O tema (escuro, claro ou do sistema) é aplicado pelo processo principal; aqui só seguimos o resultado.
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
     const light = isLightTheme()
+    applyBackground()
     for (const v of views.values()) v.setTheme(light)
     editor.setTheme(light)
   })

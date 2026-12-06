@@ -26,7 +26,7 @@
 - **Arrastar para reordenar** abas dentro de um grupo e os próprios grupos.
 - **Temas** escuro, claro ou o do sistema.
 - **Caminho clicável.** Um clique em `src/app.ts:42` abre o arquivo no editor embutido (Monaco, o mesmo do VS Code) já na linha certa. Funciona também com o Claude Code em tela cheia, que captura o mouse: o clique num link é do Baton, e os outros cliques continuam indo para o Claude. Se o Claude mudar o arquivo enquanto ele está aberto, o editor recarrega sozinho. Links `https://` abrem no navegador, inclusive os que o próprio Claude Code imprime.
-- **Janela transparente e desfocada.** Dá para ajustar a opacidade do fundo e ligar o desfoque do que está atrás da janela. O texto continua nítido.
+- **Janela transparente e desfocada.** Dá para ajustar a opacidade, a cor do fundo e a intensidade do desfoque do que está atrás da janela, como no Terminal do macOS. O texto continua nítido.
 - **Arrastar arquivos** do Finder para o terminal cola os caminhos, o que é útil para mandar arquivos ao Claude.
 - **Confirmação antes de fechar.** <kbd>⌘W</kbd> pergunta antes de fechar a aba e <kbd>⌘Q</kbd> antes de sair, avisando se algum Claude ainda está trabalhando. Dá para desligar nas configurações ou marcando "Não perguntar de novo".
 - **Abas restauradas.** Ao reabrir o app, as abas voltam como estavam, cada uma na última pasta em que estava. Uma aba nova (<kbd>⌘T</kbd>) abre na mesma pasta da aba atual.
@@ -78,6 +78,7 @@ Para desfazer, clique em **Remover integração**: os hooks saem e a sua barra d
 | Próxima / anterior | <kbd>⌘⇧]</kbd> / <kbd>⌘⇧[</kbd> ou <kbd>Ctrl+Tab</kbd> | <kbd>Ctrl+PgDn</kbd> / <kbd>Ctrl+PgUp</kbd> |
 | Renomear aba | <kbd>⌘⇧R</kbd> ou dois cliques | <kbd>Ctrl+Shift+R</kbd> |
 | Abrir pasta numa aba nova | <kbd>⌘⇧O</kbd> | <kbd>Ctrl+Shift+O</kbd> |
+| Mostrar ou esconder a barra lateral | <kbd>⌘B</kbd> | <kbd>Ctrl+Shift+B</kbd> |
 | Mostrar ou esconder o editor | <kbd>⌘E</kbd> | <kbd>Ctrl+Shift+E</kbd> |
 | Salvar no editor | <kbd>⌘S</kbd> | <kbd>Ctrl+S</kbd> |
 | Fechar o arquivo do editor (com o foco nele) | <kbd>⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |

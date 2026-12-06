@@ -117,6 +117,15 @@ select:focus-visible {
   padding-top: 46px;
 }
 
+.app.sidebar-hidden .sidebar {
+  display: none;
+}
+
+/* Sem a barra lateral, o cabeçalho vai até a borda e precisa deixar lugar para os botões da janela. */
+.platform-darwin .app.sidebar-hidden .header {
+  padding-left: 84px;
+}
+
 .search {
   -webkit-app-region: no-drag;
   display: flex;
@@ -187,6 +196,9 @@ select:focus-visible {
 }
 
 .project-name {
+  /* Não encolhe por causa da branch; só um nome maior que o grupo ganha reticências (18px = seta + espaço). */
+  flex-shrink: 0;
+  max-width: calc(100% - 18px);
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
@@ -196,6 +208,7 @@ select:focus-visible {
 }
 
 .project-branch {
+  min-width: 0;
   font-size: 11px;
   color: var(--text-3);
   white-space: nowrap;
@@ -639,6 +652,37 @@ select:focus-visible {
 .btn:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
+}
+
+.btn.small {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-field {
+  width: 40px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--field-bg);
+  cursor: default;
+}
+
+.color-field::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-field::-webkit-color-swatch {
+  border: none;
+  border-radius: 5px;
 }
 
 /* ---------- editor ---------- */

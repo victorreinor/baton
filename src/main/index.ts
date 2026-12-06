@@ -15,6 +15,7 @@ import {
 import { FileWatcher, readTextFile, resolvePaths, writeTextFile } from './files'
 import { installHooks, integrationState, startHookServer, uninstallHooks, type HookServer } from './hooks'
 import { listSessions } from './sessions'
+import { setBlurRadius } from './blur'
 import { buildMenu } from './menu'
 import { PtyManager } from './pty'
 import { JsonStore } from './store'
@@ -32,7 +33,15 @@ let win: BrowserWindow | null = null
 let hookServer: HookServer
 const settingsStore = new JsonStore<Settings>('settings.json', DEFAULT_SETTINGS)
 const workspaceStore = new JsonStore<Workspace>('workspace.json', { projects: [], tabs: [] })
-let settings = settingsStore.read()
+let settings = migrateSettings(settingsStore.read())
+
+/** Versões antigas tinham o desfoque como liga/desliga, com um material do macOS. */
+function migrateSettings(s: Settings): Settings {
+  const old = s as Settings & { blur?: boolean; blurMaterial?: string }
+  if (typeof old.blur !== 'boolean') return s
+  const { blur, blurMaterial: _material, ...rest } = old
+  return { ...rest, blurAmount: blur ? DEFAULT_SETTINGS.blurAmount : 0 }
+}
 
 const send = (channel: string, ...args: unknown[]): void => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args)
@@ -50,7 +59,7 @@ let quitting = false
 let confirmingQuit = false
 
 function setSettings(next: Settings): void {
-  const blurChanged = next.blur !== settings.blur || next.blurMaterial !== settings.blurMaterial
+  const blurChanged = next.blurAmount !== settings.blurAmount
   settings = { ...DEFAULT_SETTINGS, ...next }
   settingsStore.write(settings)
   if (blurChanged) applyWindowEffects()
@@ -98,9 +107,10 @@ async function requestQuit(): Promise<void> {
   app.quit()
 }
 
+/** 100% de desfoque é um raio de 50px; os 4% do Terminal ficam em 2px. */
 function applyWindowEffects(): void {
   if (!win || !isMac) return
-  win.setVibrancy(settings.blur ? settings.blurMaterial : null)
+  setBlurRadius(win, (settings.blurAmount / 100) * 50)
 }
 
 function createWindow(): void {
@@ -116,8 +126,6 @@ function createWindow(): void {
     backgroundColor: '#00000000',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 16 },
-    vibrancy: isMac && settings.blur ? settings.blurMaterial : undefined,
-    visualEffectState: 'active',
     icon: isMac ? undefined : join(__dirname, '../../build/icons/512x512.png'),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -129,7 +137,12 @@ function createWindow(): void {
   })
 
   buildMenu(win)
-  win.once('ready-to-show', () => win?.show())
+  win.once('ready-to-show', () => {
+    applyWindowEffects()
+    win?.show()
+  })
+  // O macOS pode descartar o desfoque ao sair da tela cheia.
+  win.on('leave-full-screen', applyWindowEffects)
 
   // Links externos abrem no navegador, nunca dentro do app.
   win.webContents.setWindowOpenHandler(({ url }) => {

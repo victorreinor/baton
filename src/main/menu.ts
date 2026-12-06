@@ -72,6 +72,7 @@ export function buildMenu(win: BrowserWindow): void {
         { label: 'Paleta de comandos…', accelerator: key('Cmd+K', 'Ctrl+Shift+P'), click: send('palette') },
         { label: 'Dividir tela', accelerator: key('Cmd+D', 'Ctrl+Shift+D'), click: send('split') },
         { type: 'separator' },
+        { label: 'Mostrar ou esconder a barra lateral', accelerator: key('Cmd+B', 'Ctrl+Shift+B'), click: send('toggle-sidebar') },
         { label: 'Mostrar ou esconder o editor', accelerator: key('Cmd+E', 'Ctrl+Shift+E'), click: send('toggle-editor') },
         { type: 'separator' },
         { label: 'Aumentar fonte', accelerator: 'CmdOrCtrl+=', click: send('font-bigger') },

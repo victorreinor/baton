@@ -1,14 +1,8 @@
-import { DEFAULT_SETTINGS, type BlurMaterial, type IntegrationState, type PlatformInfo, type Settings, type ThemeName } from '@shared/types'
+import { DEFAULT_SETTINGS, type IntegrationState, type PlatformInfo, type Settings, type ThemeName } from '@shared/types'
 import { h, icon } from './dom'
 
-const MATERIALS: { id: BlurMaterial; label: string }[] = [
-  { id: 'under-window', label: 'Escuro suave (padrão)' },
-  { id: 'hud', label: 'Escuro intenso' },
-  { id: 'sidebar', label: 'Barra lateral do macOS' },
-  { id: 'fullscreen-ui', label: 'Tela cheia' },
-  { id: 'window', label: 'Janela' },
-  { id: 'content', label: 'Conteúdo' }
-]
+/** Cor de fundo do tema escuro quando a configuração está vazia (a mesma do --bg do CSS). */
+const DARK_BG = '#0b0d10'
 
 export interface SettingsPanelOptions {
   info: PlatformInfo
@@ -69,18 +63,26 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
 
   // ----- Aparência -----
   const blurHint = isMac
-    ? 'Desfoca o que está atrás da janela. Só aparece com a opacidade abaixo de 100%.'
+    ? 'Desfoca o que está atrás da janela. Só aparece com a opacidade abaixo de 100%. O Terminal do macOS chama isso de Blur.'
     : 'No Linux, o desfoque depende do compositor (no KDE, ative o efeito “Desfoque”). A transparência funciona em qualquer compositor.'
 
-  const materialSelect = h(
-    'select',
+  const colorInput = h('input', {
+    id: 'set-bg',
+    type: 'color',
+    class: 'color-field',
+    value: s.backgroundColor || DARK_BG,
+    oninput: (e: Event) => opts.update({ backgroundColor: (e.target as HTMLInputElement).value })
+  })
+  const colorReset = h(
+    'button',
     {
-      id: 'set-material',
-      class: 'field',
-      disabled: !isMac || !s.blur,
-      onchange: (e: Event) => opts.update({ blurMaterial: (e.target as HTMLSelectElement).value as BlurMaterial })
+      class: 'btn secondary small',
+      onclick: () => {
+        colorInput.value = DARK_BG
+        opts.update({ backgroundColor: '' })
+      }
     },
-    ...MATERIALS.map((m) => h('option', { value: m.id, selected: m.id === s.blurMaterial }, m.label))
+    'Padrão'
   )
 
   // ----- Claude Code -----
@@ -118,6 +120,7 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     ['Próxima / anterior', isMac ? '⌘⇧] / ⌘⇧[' : 'Ctrl+PgDn / PgUp'],
     ['Renomear aba', isMac ? '⌘⇧R' : 'Ctrl+Shift+R'],
     ['Abrir pasta numa aba nova', isMac ? '⌘⇧O' : 'Ctrl+Shift+O'],
+    ['Mostrar ou esconder a barra lateral', isMac ? '⌘B' : 'Ctrl+Shift+B'],
     ['Mostrar ou esconder o editor', isMac ? '⌘E' : 'Ctrl+Shift+E'],
     ['Abrir caminho ou link', 'clique'],
     ['Limpar terminal', isMac ? '⌘⇧K' : 'Ctrl+Shift+K'],
@@ -160,21 +163,18 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
       'O texto continua 100% nítido; só o fundo fica transparente.',
       range('set-opacity', Math.round(s.opacity * 100), 30, 100, 1, (v) => `${v}%`, (v) => opts.update({ opacity: v / 100 }))
     ),
-    row(
+    stackRow(
       'set-blur',
       'Desfoque atrás da janela',
       blurHint,
-      toggle(
-        'set-blur',
-        isMac && s.blur,
-        (v) => {
-          materialSelect.disabled = !v
-          opts.update({ blur: v })
-        },
-        !isMac
-      )
+      isMac ? range('set-blur', s.blurAmount, 0, 100, 1, (v) => `${v}%`, (v) => opts.update({ blurAmount: v })) : h('span', {})
     ),
-    row('set-material', 'Estilo do desfoque', isMac ? 'Cada estilo tem um tom e uma intensidade diferentes.' : null, materialSelect),
+    row(
+      'set-bg',
+      'Cor do fundo',
+      'Vale para o tema escuro. Um tom mais claro e azulado deixa o que está atrás menos aparente.',
+      h('div', { class: 'color-row' }, colorInput, colorReset)
+    ),
 
     h('h3', {}, 'Texto'),
     stackRow(
