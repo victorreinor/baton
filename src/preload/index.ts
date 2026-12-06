@@ -1,0 +1,65 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type {
+  ClaudeStatus,
+  ContextMenuItem,
+  MenuCommand,
+  OpenedFile,
+  PlatformInfo,
+  ResolvedPath,
+  Settings,
+  Workspace
+} from '@shared/types'
+
+type Off = () => void
+
+function on<A extends unknown[]>(channel: string, cb: (...args: A) => void): Off {
+  const listener = (_e: Electron.IpcRendererEvent, ...args: unknown[]) => cb(...(args as A))
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
+const api = {
+  info: (): Promise<PlatformInfo> => ipcRenderer.invoke('app:info'),
+
+  getSettings: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
+  setSettings: (s: Settings): Promise<void> => ipcRenderer.invoke('settings:set', s),
+  getWorkspace: (): Promise<Workspace> => ipcRenderer.invoke('workspace:get'),
+  setWorkspace: (ws: Workspace): void => ipcRenderer.send('workspace:set', ws),
+
+  spawn: (id: string, cwd: string, cols: number, rows: number): void => ipcRenderer.send('pty:spawn', id, cwd, cols, rows),
+  write: (id: string, data: string): void => ipcRenderer.send('pty:write', id, data),
+  resize: (id: string, cols: number, rows: number): void => ipcRenderer.send('pty:resize', id, cols, rows),
+  kill: (id: string): void => ipcRenderer.send('pty:kill', id),
+  cwd: (id: string): Promise<string | undefined> => ipcRenderer.invoke('pty:cwd', id),
+  onData: (cb: (id: string, data: string) => void): Off => on('pty:data', cb),
+  onExit: (cb: (id: string, code: number) => void): Off => on('pty:exit', cb),
+  onProcess: (cb: (id: string, name: string) => void): Off => on('pty:process', cb),
+
+  gitBranch: (cwd: string): Promise<string | null> => ipcRenderer.invoke('git:branch', cwd),
+
+  resolvePaths: (candidates: string[], bases: string[]): Promise<(ResolvedPath | null)[]> =>
+    ipcRenderer.invoke('fs:resolve', candidates, bases),
+  readFile: (path: string): Promise<OpenedFile> => ipcRenderer.invoke('fs:read', path),
+  writeFile: (path: string, content: string): Promise<void> => ipcRenderer.invoke('fs:write', path, content),
+  unwatch: (path: string): void => ipcRenderer.send('fs:unwatch', path),
+  onFileChanged: (cb: (path: string) => void): Off => on('file:changed', cb),
+  pathForFile: (file: File): string => webUtils.getPathForFile(file),
+
+  pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:folder'),
+  reveal: (path: string): Promise<void> => ipcRenderer.invoke('shell:reveal', path),
+  openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:open-external', url),
+  popupMenu: (items: ContextMenuItem[]): Promise<string | null> => ipcRenderer.invoke('menu:popup', items),
+
+  focusWindow: (): void => ipcRenderer.send('app:focus'),
+  setBadge: (text: string): void => ipcRenderer.send('app:badge', text),
+
+  onMenu: (cb: (cmd: MenuCommand) => void): Off => on('menu', cb),
+  onClaudeStatus: (cb: (tab: string, status: ClaudeStatus | null) => void): Off => on('claude:status', cb),
+  hooksInstalled: (): Promise<boolean> => ipcRenderer.invoke('claude:hooks-installed'),
+  installHooks: (): Promise<boolean> => ipcRenderer.invoke('claude:install-hooks'),
+  uninstallHooks: (): Promise<boolean> => ipcRenderer.invoke('claude:uninstall-hooks')
+}
+
+export type BatonApi = typeof api
+
+contextBridge.exposeInMainWorld('baton', api)

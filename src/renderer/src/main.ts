@@ -1,0 +1,657 @@
+import './styles.css'
+import type { ClaudeStatus, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
+import { h, icon } from './dom'
+import { EditorPane } from './editor'
+import { closeSettings, isSettingsOpen, openSettings } from './settings'
+import { TerminalView } from './terminal'
+
+const api = window.baton
+
+interface Runtime {
+  process: string
+  status?: ClaudeStatus
+  cwd?: string
+  cwdAt?: number
+  branch?: string | null
+}
+
+const STATUS_TEXT: Record<ClaudeStatus, string> = {
+  working: 'trabalhando',
+  waiting: 'esperando você',
+  done: 'terminou'
+}
+
+let info: PlatformInfo
+let settings: Settings
+let ws: Workspace
+const views = new Map<string, TerminalView>()
+const rt = new Map<string, Runtime>()
+const projectBranch = new Map<string, string | null>()
+let filter = ''
+let renaming: { kind: 'tab' | 'project'; id: string } | null = null
+let renderQueued = false
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const sidebarEl = $('sidebar')
+const headerEl = $('header')
+const terminalsEl = $('terminals')
+const tooltipEl = $('tooltip')
+const projectsEl = h('div', { class: 'projects' })
+let editor: EditorPane
+
+const uid = () => crypto.randomUUID().slice(0, 8)
+const basename = (p: string) => p.replace(/\/+$/, '').split('/').pop() || p
+const tilde = (p: string) => (p.startsWith(info.home) ? '~' + p.slice(info.home.length) : p)
+const isMac = () => info.platform === 'darwin'
+
+// ---------- estado ----------
+
+const save = () => api.setWorkspace(ws)
+const projectOf = (t: TabInfo) => ws.projects.find((p) => p.id === t.projectId)
+const tabById = (id?: string) => ws.tabs.find((t) => t.id === id)
+const activeTab = () => tabById(ws.activeTabId)
+const runtime = (id: string): Runtime => {
+  let r = rt.get(id)
+  if (!r) rt.set(id, (r = { process: '' }))
+  return r
+}
+const shellName = () => basename(settings.shell || info.defaultShell)
+
+/** Abas na ordem em que aparecem na barra lateral (é a ordem do ⌘1–9). */
+const orderedTabs = () => ws.projects.flatMap((p) => ws.tabs.filter((t) => t.projectId === p.id))
+
+function isClaude(id: string): boolean {
+  const r = rt.get(id)
+  if (!r) return false
+  return r.process === 'claude' || /^\d+\.\d+\.\d+/.test(r.process) || !!r.status
+}
+
+function tabLabel(t: TabInfo): string {
+  if (t.customName) return t.customName
+  if (isClaude(t.id)) return 'claude'
+  const p = rt.get(t.id)?.process
+  if (p && p !== shellName() && p !== 'login') return p
+  return shellName()
+}
+
+// ---------- abas ----------
+
+function viewFor(t: TabInfo): TerminalView {
+  let v = views.get(t.id)
+  if (v) return v
+  const project = projectOf(t)
+  v = new TerminalView(t.id, project?.path ?? info.home, settings, {
+    bases: async () => [(await currentCwd(t.id)) ?? '', project?.path ?? ''],
+    openFile: (file) => void editor.open(file.path, file.line, file.column),
+    showTip
+  })
+  v.attach(terminalsEl)
+  views.set(t.id, v)
+  return v
+}
+
+function activate(id: string): void {
+  const t = tabById(id)
+  if (!t) return
+  ws.activeTabId = id
+  for (const [vid, v] of views) if (vid !== id) v.hide()
+  viewFor(t).show()
+  save()
+  render()
+  // Logo depois de criado, o shell ainda não entrou na pasta dele: espera um pouco para ler.
+  setTimeout(() => void refreshMeta(id), 400)
+}
+
+function newTab(projectId?: string): void {
+  const pid = projectId ?? activeTab()?.projectId ?? ws.projects[0]?.id
+  if (!pid) return void newProject()
+  const project = ws.projects.find((p) => p.id === pid)
+  if (project?.collapsed) project.collapsed = false
+  const t: TabInfo = { id: uid(), projectId: pid }
+  ws.tabs.push(t)
+  activate(t.id)
+}
+
+function removeTab(id: string): void {
+  const order = orderedTabs()
+  const idx = order.findIndex((t) => t.id === id)
+  views.get(id)?.dispose()
+  views.delete(id)
+  rt.delete(id)
+  ws.tabs = ws.tabs.filter((t) => t.id !== id)
+  if (ws.activeTabId === id) {
+    const rest = order.filter((t) => t.id !== id)
+    const next = rest[Math.min(idx, rest.length - 1)]
+    ws.activeTabId = next?.id
+    if (next) return activate(next.id)
+  }
+  save()
+  render()
+  updateBadge()
+}
+
+function closeTab(id: string): void {
+  api.kill(id)
+  removeTab(id)
+}
+
+function cycle(delta: number): void {
+  const order = orderedTabs()
+  if (!order.length) return
+  const idx = order.findIndex((t) => t.id === ws.activeTabId)
+  activate(order[(idx + delta + order.length) % order.length].id)
+}
+
+async function newProject(): Promise<void> {
+  const path = await api.pickFolder()
+  if (!path) return
+  const existing = ws.projects.find((p) => p.path === path)
+  if (existing) return newTab(existing.id)
+  const p: Project = { id: uid(), name: basename(path), path }
+  ws.projects.push(p)
+  void refreshProjectBranch(p)
+  newTab(p.id)
+}
+
+function removeProject(p: Project): void {
+  const tabs = ws.tabs.filter((t) => t.projectId === p.id)
+  if (tabs.length && !confirm(`Fechar as ${tabs.length} abas de ${p.name} e remover o projeto da lista? A pasta não é apagada.`)) return
+  for (const t of tabs) closeTab(t.id)
+  ws.projects = ws.projects.filter((x) => x.id !== p.id)
+  save()
+  render()
+}
+
+// ---------- metadados (pasta, branch, status) ----------
+
+async function currentCwd(id: string): Promise<string | undefined> {
+  const r = runtime(id)
+  if (r.cwd && r.cwdAt && Date.now() - r.cwdAt < 2000) return r.cwd
+  const cwd = await api.cwd(id)
+  if (cwd) Object.assign(r, { cwd, cwdAt: Date.now() })
+  return cwd ?? r.cwd
+}
+
+async function refreshMeta(id: string): Promise<void> {
+  const t = tabById(id)
+  if (!t) return
+  const cwd = (await currentCwd(id)) ?? projectOf(t)?.path
+  if (!cwd) return
+  const branch = await api.gitBranch(cwd)
+  const r = runtime(id)
+  if (r.branch !== branch || r.cwd !== cwd) {
+    r.branch = branch
+    r.cwd = cwd
+    queueRender()
+  }
+}
+
+async function refreshProjectBranch(p: Project): Promise<void> {
+  const b = await api.gitBranch(p.path)
+  if (projectBranch.get(p.id) !== b) {
+    projectBranch.set(p.id, b)
+    queueRender()
+  }
+}
+
+function setStatus(id: string, status: ClaudeStatus | null): void {
+  const t = tabById(id)
+  if (!t) return
+  const r = runtime(id)
+  const before = r.status
+  if (status) r.status = status
+  else delete r.status
+  if (status && status !== before && (status === 'waiting' || status === 'done')) notify(t, status)
+  queueRender()
+  updateBadge()
+}
+
+function notify(t: TabInfo, status: ClaudeStatus): void {
+  if (document.hasFocus() && t.id === ws.activeTabId) return
+  const project = projectOf(t)
+  const n = new Notification(`${project?.name ?? ''} · ${tabLabel(t)}`, {
+    body: status === 'waiting' ? 'O Claude está esperando você.' : 'O Claude terminou.',
+    silent: status === 'done'
+  })
+  n.onclick = () => {
+    api.focusWindow()
+    activate(t.id)
+  }
+}
+
+function updateBadge(): void {
+  const waiting = ws.tabs.filter((t) => rt.get(t.id)?.status === 'waiting').length
+  api.setBadge(waiting ? String(waiting) : '')
+}
+
+// ---------- render ----------
+
+function queueRender(): void {
+  if (renderQueued) return
+  renderQueued = true
+  requestAnimationFrame(() => {
+    renderQueued = false
+    render()
+  })
+}
+
+function render(): void {
+  renderSidebar()
+  renderHeader()
+  renderEmpty()
+}
+
+function buildSidebarFrame(): void {
+  const search = h('input', {
+    id: 'search',
+    placeholder: 'Buscar aba ou projeto',
+    'aria-label': 'Buscar aba ou projeto',
+    spellcheck: false,
+    oninput: (e: Event) => {
+      filter = (e.target as HTMLInputElement).value.trim().toLowerCase()
+      renderSidebar()
+    },
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        ;(e.target as HTMLInputElement).value = ''
+        filter = ''
+        renderSidebar()
+        activeView()?.focus()
+      }
+      if (e.key === 'Enter') {
+        const first = projectsEl.querySelector<HTMLButtonElement>('.tab-main')
+        first?.click()
+      }
+    }
+  })
+  sidebarEl.append(
+    h('div', { class: 'sidebar-top' }, h('label', { class: 'search' }, icon('search', 14), search)),
+    projectsEl,
+    h(
+      'div',
+      { class: 'sidebar-foot' },
+      h('button', { class: 'ib', onclick: () => void newProject() }, icon('folder', 15), 'Novo projeto'),
+      h('span', { class: 'grow' }),
+      h('button', { class: 'ib', 'aria-label': 'Configurações', title: 'Configurações', onclick: toggleSettings }, icon('gear', 16))
+    )
+  )
+}
+
+function renameInput(initial: string, commit: (v: string | null) => void): HTMLInputElement {
+  let done = false
+  const finish = (v: string | null) => {
+    if (done) return
+    done = true
+    renaming = null
+    commit(v)
+    render()
+    activeView()?.focus()
+  }
+  const input = h('input', {
+    class: 'rename-input',
+    value: initial,
+    spellcheck: false,
+    'aria-label': 'Novo nome',
+    onkeydown: (e: KeyboardEvent) => {
+      e.stopPropagation()
+      if (e.key === 'Enter') finish(input.value.trim())
+      if (e.key === 'Escape') finish(null)
+    },
+    onblur: () => finish(input.value.trim()),
+    onclick: (e: Event) => e.stopPropagation()
+  })
+  requestAnimationFrame(() => {
+    input.focus()
+    input.select()
+  })
+  return input
+}
+
+function startRename(kind: 'tab' | 'project', id: string): void {
+  renaming = { kind, id }
+  renderSidebar(true)
+}
+
+function renderSidebar(force = false): void {
+  // Não redesenha no meio de uma renomeação, senão o campo perde o foco.
+  if (renaming && !force) return
+  const order = orderedTabs()
+  const keyOf = new Map(order.slice(0, 9).map((t, i) => [t.id, i + 1]))
+  const matches = (s: string) => !filter || s.toLowerCase().includes(filter)
+
+  const groups = ws.projects
+    .map((p) => {
+      const tabs = ws.tabs.filter((t) => t.projectId === p.id)
+      const shown = matches(p.name) ? tabs : tabs.filter((t) => matches(tabLabel(t)))
+      if (filter && !shown.length && !matches(p.name)) return null
+      const branch = projectBranch.get(p.id)
+      const isRenaming = renaming?.kind === 'project' && renaming.id === p.id
+
+      return h(
+        'section',
+        { class: `project${p.collapsed && !filter ? ' collapsed' : ''}`, 'aria-label': p.name },
+        h(
+          'div',
+          {
+            class: 'project-head',
+            oncontextmenu: (e: MouseEvent) => {
+              e.preventDefault()
+              void projectMenu(p)
+            }
+          },
+          h(
+            'button',
+            {
+              class: 'project-toggle',
+              'aria-expanded': String(!p.collapsed),
+              title: tilde(p.path),
+              onclick: () => {
+                p.collapsed = !p.collapsed
+                save()
+                renderSidebar()
+              },
+              ondblclick: () => startRename('project', p.id)
+            },
+            h('span', { class: 'chev' }, icon('chevron', 12)),
+            isRenaming
+              ? renameInput(p.name, (v) => {
+                  if (v) p.name = v
+                  save()
+                })
+              : h('span', { class: 'project-name' }, p.name),
+            branch ? h('span', { class: 'project-branch mono' }, branch) : null
+          ),
+          h(
+            'button',
+            { class: 'ib small', 'aria-label': `Nova aba em ${p.name}`, title: 'Nova aba', onclick: () => newTab(p.id) },
+            icon('plus', 14)
+          )
+        ),
+        h('div', { class: 'tabs' }, ...shown.map((t) => tabRow(t, keyOf.get(t.id))))
+      )
+    })
+    .filter(Boolean) as HTMLElement[]
+
+  projectsEl.replaceChildren(
+    ...(groups.length
+      ? groups
+      : [h('div', { class: 'empty-projects' }, filter ? 'Nada encontrado.' : 'Nenhum projeto ainda. Abra uma pasta para começar.')])
+  )
+}
+
+function tabRow(t: TabInfo, key?: number): HTMLElement {
+  const r = rt.get(t.id)
+  const active = t.id === ws.activeTabId
+  const claude = isClaude(t.id)
+  const label = tabLabel(t)
+  const isRenaming = renaming?.kind === 'tab' && renaming.id === t.id
+
+  let sub: HTMLElement
+  if (r?.status === 'working') sub = h('span', { class: 'tab-sub working' }, h('span', { class: 'spin', style: 'display:inline-flex' }, icon('spinner', 11)), STATUS_TEXT.working)
+  else if (r?.status === 'waiting') sub = h('span', { class: 'tab-sub waiting' }, h('span', { class: 'dot' }), STATUS_TEXT.waiting)
+  else if (r?.status === 'done') sub = h('span', { class: 'tab-sub done' }, icon('check', 11), STATUS_TEXT.done)
+  else sub = h('span', { class: 'tab-sub mono' }, r?.cwd ? tilde(r.cwd) : tilde(projectOf(t)?.path ?? ''))
+
+  return h(
+    'div',
+    {
+      class: `tab${active ? ' active' : ''}`,
+      oncontextmenu: (e: MouseEvent) => {
+        e.preventDefault()
+        void tabMenu(t)
+      }
+    },
+    h(
+      'button',
+      {
+        class: 'tab-main',
+        'aria-current': active ? 'true' : undefined,
+        onclick: () => activate(t.id),
+        ondblclick: () => startRename('tab', t.id)
+      },
+      h('span', { class: 'kind' }, icon(claude ? 'claude' : 'shell', 14)),
+      h(
+        'span',
+        { class: 'tab-text' },
+        isRenaming
+          ? renameInput(t.customName ?? label, (v) => {
+              t.customName = v || undefined
+              save()
+            })
+          : h('span', { class: 'tab-name' }, label),
+        sub
+      ),
+      key ? h('span', { class: 'tab-key mono' }, isMac() ? `⌘${key}` : `Alt+${key}`) : null
+    ),
+    h('button', { class: 'ib small tab-close', 'aria-label': `Fechar ${label}`, title: 'Fechar aba', onclick: () => closeTab(t.id) }, icon('close', 13))
+  )
+}
+
+function renderHeader(): void {
+  const t = activeTab()
+  const actions = h(
+    'div',
+    { class: 'header-actions' },
+    h(
+      'button',
+      {
+        class: `ib${editor?.visible ? ' on' : ''}`,
+        'aria-label': 'Mostrar ou esconder o editor',
+        title: `Editor (${isMac() ? '⌘E' : 'Ctrl+Shift+E'})`,
+        'aria-pressed': String(!!editor?.visible),
+        onclick: () => editor.toggle()
+      },
+      icon('editor', 16)
+    ),
+    h('button', { class: 'ib', 'aria-label': 'Configurações', title: 'Configurações', onclick: toggleSettings }, icon('gear', 16))
+  )
+  if (!t) {
+    headerEl.replaceChildren(h('div', { class: 'header-text' }, h('h1', {}, 'Baton')), actions)
+    return
+  }
+  const r = rt.get(t.id)
+  const project = projectOf(t)
+  const meta = [r?.cwd ? tilde(r.cwd) : tilde(project?.path ?? ''), r?.branch, shellName()].filter(Boolean).join('  ·  ')
+  headerEl.replaceChildren(
+    h(
+      'div',
+      { class: 'header-text' },
+      h(
+        'div',
+        { class: 'header-title' },
+        h('span', { class: 'header-project' }, `${project?.name ?? ''} /`),
+        h('h1', {}, tabLabel(t)),
+        r?.status ? h('span', { class: `pill ${r.status}` }, STATUS_TEXT[r.status]) : null
+      ),
+      h('div', { class: 'header-meta mono' }, meta)
+    ),
+    actions
+  )
+  document.title = `${project?.name ?? 'Baton'} — ${tabLabel(t)}`
+}
+
+function renderEmpty(): void {
+  terminalsEl.querySelector('.empty-state')?.remove()
+  if (ws.tabs.length) return
+  terminalsEl.append(
+    h(
+      'div',
+      { class: 'empty-state' },
+      h('strong', {}, 'Nenhuma aba aberta'),
+      h('span', {}, ws.projects.length ? 'Abra uma aba em um projeto ou adicione uma pasta nova.' : 'Adicione a pasta de um projeto para começar.'),
+      h(
+        'div',
+        { style: 'display:flex;gap:8px;margin-top:4px' },
+        ws.projects.length ? h('button', { class: 'btn', onclick: () => newTab() }, icon('plus', 15), 'Nova aba') : null,
+        h('button', { class: 'btn secondary', onclick: () => void newProject() }, icon('folder', 15), 'Abrir projeto')
+      )
+    )
+  )
+}
+
+// ---------- menus de contexto ----------
+
+async function tabMenu(t: TabInfo): Promise<void> {
+  const pick = await api.popupMenu([
+    { id: 'rename', label: 'Renomear' },
+    { id: 'duplicate', label: 'Nova aba no mesmo projeto' },
+    ...(t.customName ? [{ id: 'auto', label: 'Voltar ao nome automático' }] : []),
+    { type: 'separator' },
+    { id: 'close', label: 'Fechar aba' }
+  ])
+  if (pick === 'rename') startRename('tab', t.id)
+  if (pick === 'duplicate') newTab(t.projectId)
+  if (pick === 'auto') {
+    t.customName = undefined
+    save()
+    render()
+  }
+  if (pick === 'close') closeTab(t.id)
+}
+
+async function projectMenu(p: Project): Promise<void> {
+  const pick = await api.popupMenu([
+    { id: 'new', label: 'Nova aba' },
+    { id: 'rename', label: 'Renomear' },
+    { id: 'reveal', label: isMac() ? 'Mostrar no Finder' : 'Mostrar na pasta' },
+    { type: 'separator' },
+    { id: 'remove', label: 'Remover da lista' }
+  ])
+  if (pick === 'new') newTab(p.id)
+  if (pick === 'rename') startRename('project', p.id)
+  if (pick === 'reveal') void api.reveal(p.path)
+  if (pick === 'remove') removeProject(p)
+}
+
+// ---------- configurações ----------
+
+function applySettings(): void {
+  document.documentElement.style.setProperty('--a', String(settings.opacity))
+  for (const v of views.values()) v.applySettings(settings)
+}
+
+function updateSettings(patch: Partial<Settings>): void {
+  settings = { ...settings, ...patch }
+  void api.setSettings(settings)
+  applySettings()
+}
+
+function toggleSettings(): void {
+  if (isSettingsOpen()) {
+    closeSettings()
+    activeView()?.focus()
+    return
+  }
+  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings })
+}
+
+// ---------- miscelânea ----------
+
+const activeView = () => (ws.activeTabId ? views.get(ws.activeTabId) : undefined)
+
+function showTip(html: string | null, x = 0, y = 0): void {
+  if (!html) {
+    tooltipEl.hidden = true
+    return
+  }
+  tooltipEl.innerHTML = html
+  tooltipEl.style.left = `${x + 12}px`
+  tooltipEl.style.top = `${y + 18}px`
+  tooltipEl.hidden = false
+}
+
+function handleMenu(cmd: MenuCommand): void {
+  if (cmd !== 'settings' && isSettingsOpen()) closeSettings()
+  switch (cmd) {
+    case 'new-tab':
+      return newTab()
+    case 'close-tab':
+      if (ws.activeTabId) closeTab(ws.activeTabId)
+      return
+    case 'next-tab':
+      return cycle(1)
+    case 'prev-tab':
+      return cycle(-1)
+    case 'rename-tab':
+      if (ws.activeTabId) startRename('tab', ws.activeTabId)
+      return
+    case 'new-project':
+      return void newProject()
+    case 'settings':
+      return toggleSettings()
+    case 'toggle-editor':
+      editor.toggle()
+      if (!editor.visible) activeView()?.focus()
+      return
+    case 'clear':
+      return activeView()?.clear()
+    case 'font-bigger':
+      return updateSettings({ fontSize: Math.min(28, settings.fontSize + 1) })
+    case 'font-smaller':
+      return updateSettings({ fontSize: Math.max(9, settings.fontSize - 1) })
+    case 'font-reset':
+      return updateSettings({ fontSize: 13 })
+    default: {
+      const n = Number(cmd.replace('tab-', ''))
+      const t = orderedTabs()[n - 1]
+      if (t) activate(t.id)
+    }
+  }
+}
+
+/** Arrastar arquivos para o terminal cola os caminhos (útil para mandar arquivos ao Claude). */
+function setupDrop(): void {
+  terminalsEl.addEventListener('dragover', (e) => e.preventDefault())
+  terminalsEl.addEventListener('drop', (e) => {
+    e.preventDefault()
+    const files = [...(e.dataTransfer?.files ?? [])]
+    if (!files.length) return
+    const quoted = files.map((f) => api.pathForFile(f)).filter(Boolean).map((p) => (/[^\w@%+=:,./-]/.test(p) ? `'${p.replace(/'/g, `'\\''`)}'` : p))
+    activeView()?.paste(quoted.join(' ') + ' ')
+    activeView()?.focus()
+  })
+}
+
+async function init(): Promise<void> {
+  ;[info, settings, ws] = await Promise.all([api.info(), api.getSettings(), api.getWorkspace()])
+  document.body.classList.add(`platform-${info.platform}`)
+  applySettings()
+
+  editor = new EditorPane($('editor'), $('splitter'), info.home, () => renderHeader())
+  editor.setWidth(ws.editorWidth)
+  $('editor').addEventListener('resized', (e) => {
+    ws.editorWidth = Math.round((e as CustomEvent<number>).detail)
+    save()
+  })
+
+  buildSidebarFrame()
+  setupDrop()
+
+  api.onData((id, data) => views.get(id)?.write(data))
+  api.onExit((id) => {
+    if (tabById(id)) removeTab(id)
+  })
+  api.onProcess((id, name) => {
+    const r = runtime(id)
+    r.process = name
+    // Saiu do Claude e voltou ao shell: o status não vale mais.
+    if (r.status && name === shellName()) setStatus(id, null)
+    queueRender()
+  })
+  api.onClaudeStatus(setStatus)
+  api.onMenu(handleMenu)
+
+  if (!ws.projects.length) ws.projects.push({ id: uid(), name: basename(info.home), path: info.home })
+  ws.tabs = ws.tabs.filter((t) => ws.projects.some((p) => p.id === t.projectId))
+  for (const p of ws.projects) void refreshProjectBranch(p)
+
+  if (!ws.tabs.length) newTab(ws.projects[0].id)
+  else activate(tabById(ws.activeTabId)?.id ?? orderedTabs()[0].id)
+
+  setInterval(() => {
+    if (ws.activeTabId) void refreshMeta(ws.activeTabId)
+  }, 3000)
+  setInterval(() => ws.projects.forEach((p) => void refreshProjectBranch(p)), 15000)
+}
+
+void init()

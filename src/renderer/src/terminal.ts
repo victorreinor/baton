@@ -1,0 +1,286 @@
+import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebglAddon } from '@xterm/addon-webgl'
+import { Terminal, type IBufferLine, type ILink, type ITheme } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
+import type { ResolvedPath, Settings } from '@shared/types'
+
+const isMac = navigator.userAgent.includes('Mac')
+
+export const THEME: ITheme = {
+  background: '#00000000',
+  foreground: '#d5dae0',
+  cursor: '#e6e8eb',
+  cursorAccent: '#0b0d10',
+  selectionBackground: 'rgba(110, 168, 254, 0.32)',
+  black: '#1c2129',
+  red: '#ff7b72',
+  green: '#4fd18b',
+  yellow: '#f5b544',
+  blue: '#6ea8fe',
+  magenta: '#c3a6ff',
+  cyan: '#67d4e8',
+  white: '#d5dae0',
+  brightBlack: '#5d6672',
+  brightRed: '#ffa198',
+  brightGreen: '#7ee2a8',
+  brightYellow: '#ffd27a',
+  brightBlue: '#9cc3ff',
+  brightMagenta: '#d8c4ff',
+  brightCyan: '#9ae6f2',
+  brightWhite: '#f3f4f6'
+}
+
+const URL_RE = /https?:\/\/[^\s"'<>`)\]]+/g
+/** Qualquer coisa com cara de caminho; quem decide se é arquivo de verdade é o processo principal. */
+const PATH_RE = /[\w~./@+-]+(?::\d+(?::\d+)?)?/g
+
+export interface TerminalHooks {
+  /** Pastas onde procurar caminhos relativos: a pasta atual do shell e a do projeto. */
+  bases(): Promise<string[]>
+  openFile(file: ResolvedPath): void
+  showTip(text: string | null, x?: number, y?: number): void
+}
+
+function linkModifier(e: MouseEvent): boolean {
+  return isMac ? e.metaKey : e.ctrlKey
+}
+
+/** Mapa índice-da-string → coluna da célula, para links certos mesmo com acentos e emoji largos. */
+function columnsOf(line: IBufferLine, cols: number): { text: string; col: number[] } {
+  let text = ''
+  const col: number[] = []
+  for (let x = 0; x < cols; x++) {
+    const cell = line.getCell(x)
+    if (!cell) break
+    if (cell.getWidth() === 0) continue
+    const chars = cell.getChars() || ' '
+    for (let i = 0; i < chars.length; i++) col.push(x)
+    text += chars
+  }
+  return { text, col }
+}
+
+export class TerminalView {
+  readonly el: HTMLDivElement
+  readonly term: Terminal
+  private fit = new FitAddon()
+  private webgl?: WebglAddon
+  private opened = false
+  private spawned = false
+  private resizeObserver: ResizeObserver
+  private fitFrame = 0
+
+  constructor(
+    readonly id: string,
+    private projectPath: string,
+    settings: Settings,
+    private hooks: TerminalHooks
+  ) {
+    this.el = document.createElement('div')
+    this.el.className = 'term'
+    this.el.hidden = true
+
+    this.term = new Terminal({
+      allowProposedApi: true,
+      allowTransparency: true,
+      theme: THEME,
+      fontFamily: settings.fontFamily,
+      fontSize: settings.fontSize,
+      lineHeight: settings.lineHeight,
+      cursorBlink: settings.cursorBlink,
+      cursorStyle: settings.cursorStyle,
+      scrollback: settings.scrollback,
+      macOptionIsMeta: false,
+      macOptionClickForcesSelection: true,
+      drawBoldTextInBrightColors: false,
+      minimumContrastRatio: 1,
+      fontWeightBold: '600'
+    })
+    this.term.loadAddon(this.fit)
+    const unicode = new Unicode11Addon()
+    this.term.loadAddon(unicode)
+    this.term.unicode.activeVersion = '11'
+
+    this.term.onData((data) => window.baton.write(this.id, data))
+    this.term.onResize(({ cols, rows }) => window.baton.resize(this.id, cols, rows))
+    this.term.attachCustomKeyEventHandler((e) => this.handleKey(e))
+    this.term.registerLinkProvider({ provideLinks: (y, cb) => void this.provideLinks(y).then(cb) })
+
+    this.resizeObserver = new ResizeObserver(() => this.scheduleFit())
+  }
+
+  attach(parent: HTMLElement): void {
+    parent.append(this.el)
+  }
+
+  show(): void {
+    this.el.hidden = false
+    if (!this.opened) {
+      this.term.open(this.el)
+      this.opened = true
+      this.resizeObserver.observe(this.el)
+    }
+    // Um contexto WebGL só para a aba visível: o navegador limita quantos podem existir.
+    if (!this.webgl) {
+      try {
+        this.webgl = new WebglAddon()
+        this.webgl.onContextLoss(() => {
+          this.webgl?.dispose()
+          this.webgl = undefined
+        })
+        this.term.loadAddon(this.webgl)
+      } catch {
+        this.webgl = undefined
+      }
+    }
+    this.fitNow()
+    if (!this.spawned) {
+      this.spawned = true
+      window.baton.spawn(this.id, this.projectPath, this.term.cols, this.term.rows)
+    }
+    this.term.focus()
+  }
+
+  hide(): void {
+    this.el.hidden = true
+    this.webgl?.dispose()
+    this.webgl = undefined
+  }
+
+  focus(): void {
+    this.term.focus()
+  }
+
+  write(data: string): void {
+    this.term.write(data)
+  }
+
+  clear(): void {
+    this.term.clear()
+  }
+
+  paste(text: string): void {
+    this.term.paste(text)
+  }
+
+  applySettings(s: Settings): void {
+    const o = this.term.options
+    o.fontFamily = s.fontFamily
+    o.fontSize = s.fontSize
+    o.lineHeight = s.lineHeight
+    o.cursorBlink = s.cursorBlink
+    o.cursorStyle = s.cursorStyle
+    o.scrollback = s.scrollback
+    this.scheduleFit()
+  }
+
+  dispose(): void {
+    this.resizeObserver.disconnect()
+    cancelAnimationFrame(this.fitFrame)
+    this.webgl?.dispose()
+    this.term.dispose()
+    this.el.remove()
+  }
+
+  private scheduleFit(): void {
+    cancelAnimationFrame(this.fitFrame)
+    this.fitFrame = requestAnimationFrame(() => this.fitNow())
+  }
+
+  private fitNow(): void {
+    if (this.el.hidden || !this.opened || !this.el.clientWidth) return
+    try {
+      this.fit.fit()
+    } catch {
+      // ainda sem dimensões
+    }
+  }
+
+  /** Atalhos de edição de linha que todo terminal de Mac tem. */
+  private handleKey(e: KeyboardEvent): boolean {
+    if (e.type !== 'keydown') return true
+    const send = (seq: string): false => {
+      e.preventDefault()
+      window.baton.write(this.id, seq)
+      return false
+    }
+    if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey) return send('\x1b\r')
+    if (isMac) {
+      if (e.metaKey && !e.altKey && !e.ctrlKey) {
+        if (e.key === 'ArrowLeft') return send('\x01')
+        if (e.key === 'ArrowRight') return send('\x05')
+        if (e.key === 'Backspace') return send('\x15')
+      }
+      if (e.altKey && !e.metaKey && !e.ctrlKey) {
+        if (e.key === 'ArrowLeft') return send('\x1bb')
+        if (e.key === 'ArrowRight') return send('\x1bf')
+        if (e.key === 'Backspace') return send('\x17')
+      }
+      // Cmd+qualquer coisa é do app (menu), não do shell.
+      if (e.metaKey) return false
+    }
+    return true
+  }
+
+  private async provideLinks(y: number): Promise<ILink[] | undefined> {
+    const line = this.term.buffer.active.getLine(y - 1)
+    if (!line) return undefined
+    const { text, col } = columnsOf(line, this.term.cols)
+    if (!text.trim()) return undefined
+
+    const links: ILink[] = []
+    const range = (start: number, end: number) => ({
+      start: { x: col[start] + 1, y },
+      end: { x: col[end - 1] + 1, y }
+    })
+    const tip = isMac ? '<kbd>⌘</kbd> + clique' : '<kbd>Ctrl</kbd> + clique'
+
+    let masked = text
+    for (const m of text.matchAll(URL_RE)) {
+      const url = m[0].replace(/[.,;:]+$/, '')
+      const start = m.index ?? 0
+      masked = masked.slice(0, start) + ' '.repeat(m[0].length) + masked.slice(start + m[0].length)
+      links.push({
+        range: range(start, start + url.length),
+        text: url,
+        decorations: { underline: true, pointerCursor: true },
+        activate: (e) => {
+          if (linkModifier(e)) void window.baton.openExternal(url)
+        },
+        hover: (e) => this.hooks.showTip(`${tip} abre no navegador`, e.clientX, e.clientY),
+        leave: () => this.hooks.showTip(null)
+      })
+    }
+
+    const found: { raw: string; start: number }[] = []
+    for (const m of masked.matchAll(PATH_RE)) {
+      let raw = m[0].replace(/[.:,]+$/, '')
+      if (raw.length < 3 || !/[./]/.test(raw) || /^\.+$/.test(raw) || /^\d[\d.]*$/.test(raw)) continue
+      raw = raw.replace(/^\.\/?(?=\.\.)/, '')
+      found.push({ raw, start: m.index ?? 0 })
+      if (found.length >= 30) break
+    }
+    if (found.length) {
+      const resolved = await window.baton.resolvePaths(
+        found.map((f) => f.raw),
+        await this.hooks.bases()
+      )
+      found.forEach((f, i) => {
+        const file = resolved[i]
+        if (!file) return
+        links.push({
+          range: range(f.start, f.start + f.raw.length),
+          text: f.raw,
+          decorations: { underline: true, pointerCursor: true },
+          activate: (e) => {
+            if (linkModifier(e)) this.hooks.openFile(file)
+          },
+          hover: (e) => this.hooks.showTip(`${tip} abre no editor`, e.clientX, e.clientY),
+          leave: () => this.hooks.showTip(null)
+        })
+      })
+    }
+    return links.length ? links : undefined
+  }
+}

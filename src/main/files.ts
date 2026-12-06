@@ -1,0 +1,87 @@
+import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import type { OpenedFile, ResolvedPath } from '@shared/types'
+
+const MAX_SIZE = 50 * 1024 * 1024
+
+/** "src/app.ts:42:7" → caminho + linha + coluna. */
+function split(raw: string): ResolvedPath {
+  const m = raw.match(/^(.*?)(?::(\d+))?(?::(\d+))?$/)
+  if (!m) return { path: raw }
+  return { path: m[1], line: m[2] ? Number(m[2]) : undefined, column: m[3] ? Number(m[3]) : undefined }
+}
+
+/**
+ * Para cada texto que parece um caminho, devolve o arquivo real se ele existir,
+ * procurando a partir da pasta atual do shell e da pasta do projeto.
+ */
+export function resolvePaths(candidates: string[], bases: string[]): (ResolvedPath | null)[] {
+  return candidates.map((raw) => {
+    const parsed = split(raw)
+    let p = parsed.path
+    if (p.startsWith('~/')) p = join(homedir(), p.slice(2))
+    const tries = isAbsolute(p) ? [p] : bases.filter(Boolean).map((b) => resolve(b, p))
+    for (const full of tries) {
+      try {
+        if (existsSync(full) && statSync(full).isFile()) return { ...parsed, path: full }
+      } catch {
+        // sem permissão: ignora
+      }
+    }
+    return null
+  })
+}
+
+export function readTextFile(path: string): OpenedFile {
+  const size = statSync(path).size
+  if (size > MAX_SIZE) throw new Error(`O arquivo tem ${(size / 1024 / 1024).toFixed(0)} MB; o limite é 50 MB.`)
+  const buf = readFileSync(path)
+  if (buf.subarray(0, 8000).includes(0)) throw new Error('Parece um arquivo binário; não dá para abrir no editor.')
+  return { path, content: buf.toString('utf8') }
+}
+
+export function writeTextFile(path: string, content: string): void {
+  writeFileSync(path, content, 'utf8')
+}
+
+/** Avisa quando um arquivo aberto no editor muda no disco (por exemplo, editado pelo Claude). */
+export class FileWatcher {
+  private watchers = new Map<string, FSWatcher>()
+  private timers = new Map<string, NodeJS.Timeout>()
+
+  constructor(private onChange: (path: string) => void) {}
+
+  watch(path: string): void {
+    if (this.watchers.has(path)) return
+    try {
+      const w = watch(path, (event) => {
+        clearTimeout(this.timers.get(path))
+        this.timers.set(
+          path,
+          setTimeout(() => {
+            // Quem salva trocando o arquivo (escrita atômica) derruba o watcher: assiste de novo.
+            if (event === 'rename') {
+              this.unwatch(path)
+              if (existsSync(path)) this.watch(path)
+            }
+            this.onChange(path)
+          }, 120)
+        )
+      })
+      this.watchers.set(path, w)
+    } catch {
+      // arquivo sumiu
+    }
+  }
+
+  unwatch(path: string): void {
+    this.watchers.get(path)?.close()
+    this.watchers.delete(path)
+    clearTimeout(this.timers.get(path))
+  }
+
+  closeAll(): void {
+    for (const p of [...this.watchers.keys()]) this.unwatch(p)
+  }
+}

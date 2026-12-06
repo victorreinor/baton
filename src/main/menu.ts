@@ -1,0 +1,96 @@
+import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
+import type { MenuCommand } from '@shared/types'
+
+const isMac = process.platform === 'darwin'
+
+/** No Linux, Ctrl+T, Ctrl+W etc. são do próprio terminal; os atalhos do app levam Shift. */
+const key = (mac: string, linux: string): string => (isMac ? mac : linux)
+
+export function buildMenu(win: BrowserWindow): void {
+  const send = (cmd: MenuCommand) => () => win.webContents.send('menu', cmd)
+
+  const tabItems: MenuItemConstructorOptions[] = Array.from({ length: 9 }, (_, i) => ({
+    label: `Aba ${i + 1}`,
+    accelerator: key(`Cmd+${i + 1}`, `Alt+${i + 1}`),
+    click: send(`tab-${i + 1}`)
+  }))
+
+  const template: MenuItemConstructorOptions[] = [
+    ...(isMac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about', label: 'Sobre o Baton' },
+              { type: 'separator' },
+              { label: 'Configurações…', accelerator: 'Cmd+,', click: send('settings') },
+              { type: 'separator' },
+              { role: 'hide', label: 'Ocultar o Baton' },
+              { role: 'hideOthers', label: 'Ocultar os outros' },
+              { role: 'unhide', label: 'Mostrar tudo' },
+              { type: 'separator' },
+              { role: 'quit', label: 'Sair do Baton' }
+            ]
+          } satisfies MenuItemConstructorOptions
+        ]
+      : []),
+    {
+      label: 'Arquivo',
+      submenu: [
+        { label: 'Nova aba', accelerator: key('Cmd+T', 'Ctrl+Shift+T'), click: send('new-tab') },
+        { label: 'Novo projeto…', accelerator: key('Cmd+Shift+O', 'Ctrl+Shift+O'), click: send('new-project') },
+        { type: 'separator' },
+        { label: 'Renomear aba', accelerator: key('Cmd+Shift+R', 'Ctrl+Shift+R'), click: send('rename-tab') },
+        { label: 'Fechar aba', accelerator: key('Cmd+W', 'Ctrl+Shift+W'), click: send('close-tab') },
+        ...(isMac
+          ? []
+          : [
+              { type: 'separator' } as const,
+              { label: 'Configurações…', accelerator: 'Ctrl+,', click: send('settings') },
+              { role: 'quit', label: 'Sair' } as const
+            ])
+      ]
+    },
+    {
+      label: 'Editar',
+      submenu: [
+        { role: 'undo', label: 'Desfazer' },
+        { role: 'redo', label: 'Refazer' },
+        { type: 'separator' },
+        { role: 'cut', label: 'Recortar' },
+        { role: 'copy', label: 'Copiar', accelerator: key('Cmd+C', 'Ctrl+Shift+C') },
+        { role: 'paste', label: 'Colar', accelerator: key('Cmd+V', 'Ctrl+Shift+V') },
+        { role: 'selectAll', label: 'Selecionar tudo' },
+        { type: 'separator' },
+        { label: 'Limpar terminal', accelerator: key('Cmd+K', 'Ctrl+Shift+K'), click: send('clear') }
+      ]
+    },
+    {
+      label: 'Visualizar',
+      submenu: [
+        { label: 'Mostrar ou esconder o editor', accelerator: key('Cmd+E', 'Ctrl+Shift+E'), click: send('toggle-editor') },
+        { type: 'separator' },
+        { label: 'Aumentar fonte', accelerator: 'CmdOrCtrl+=', click: send('font-bigger') },
+        { label: 'Diminuir fonte', accelerator: 'CmdOrCtrl+-', click: send('font-smaller') },
+        { label: 'Tamanho padrão', accelerator: 'CmdOrCtrl+0', click: send('font-reset') },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: 'Tela cheia' },
+        ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const, { role: 'reload' } as const])
+      ]
+    },
+    {
+      label: 'Abas',
+      submenu: [
+        { label: 'Próxima aba', accelerator: key('Cmd+Shift+]', 'Ctrl+PageDown'), click: send('next-tab') },
+        { label: 'Aba anterior', accelerator: key('Cmd+Shift+[', 'Ctrl+PageUp'), click: send('prev-tab') },
+        { label: 'Próxima aba', accelerator: 'Ctrl+Tab', click: send('next-tab'), visible: false },
+        { label: 'Aba anterior', accelerator: 'Ctrl+Shift+Tab', click: send('prev-tab'), visible: false },
+        { type: 'separator' },
+        ...tabItems
+      ]
+    },
+    { role: 'windowMenu', label: 'Janela' }
+  ]
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}

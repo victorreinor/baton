@@ -1,0 +1,92 @@
+export type BlurMaterial = 'under-window' | 'sidebar' | 'hud' | 'fullscreen-ui' | 'window' | 'content'
+
+export interface Settings {
+  /** Opacidade do fundo da janela, de 0.3 a 1. O texto fica sempre opaco. */
+  opacity: number
+  /** Desfoque do que está atrás da janela (macOS). */
+  blur: boolean
+  blurMaterial: BlurMaterial
+  fontFamily: string
+  fontSize: number
+  lineHeight: number
+  cursorBlink: boolean
+  cursorStyle: 'block' | 'bar' | 'underline'
+  scrollback: number
+  /** Vazio = o shell padrão do usuário ($SHELL). */
+  shell: string
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  opacity: 0.9,
+  blur: true,
+  blurMaterial: 'under-window',
+  fontFamily: '"FiraCode Nerd Font", "JetBrains Mono", "MesloLGS NF", Menlo, "DejaVu Sans Mono", monospace',
+  fontSize: 13,
+  lineHeight: 1.25,
+  cursorBlink: true,
+  cursorStyle: 'block',
+  scrollback: 10000,
+  shell: ''
+}
+
+export interface Project {
+  id: string
+  name: string
+  path: string
+  collapsed?: boolean
+}
+
+export interface TabInfo {
+  id: string
+  projectId: string
+  /** Nome dado pelo usuário. Sem ele, a aba mostra o processo em primeiro plano. */
+  customName?: string
+}
+
+export interface Workspace {
+  projects: Project[]
+  tabs: TabInfo[]
+  activeTabId?: string
+  editorWidth?: number
+}
+
+export type ClaudeStatus = 'working' | 'waiting' | 'done'
+
+export interface PlatformInfo {
+  platform: NodeJS.Platform
+  home: string
+  defaultShell: string
+}
+
+export interface ResolvedPath {
+  path: string
+  line?: number
+  column?: number
+}
+
+export interface OpenedFile {
+  path: string
+  content: string
+}
+
+export interface ContextMenuItem {
+  id?: string
+  label?: string
+  type?: 'separator'
+  enabled?: boolean
+}
+
+export type MenuCommand =
+  | 'new-tab'
+  | 'close-tab'
+  | 'next-tab'
+  | 'prev-tab'
+  | 'rename-tab'
+  | 'new-project'
+  | 'settings'
+  | 'toggle-editor'
+  | 'clear'
+  | 'font-bigger'
+  | 'font-smaller'
+  | 'font-reset'
+  | `tab-${number}`

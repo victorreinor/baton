@@ -1,0 +1,214 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { execFile } from 'node:child_process'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import {
+  DEFAULT_SETTINGS,
+  type ContextMenuItem,
+  type PlatformInfo,
+  type Settings,
+  type Workspace
+} from '@shared/types'
+import { FileWatcher, readTextFile, resolvePaths, writeTextFile } from './files'
+import { hooksInstalled, installHooks, startHookServer, uninstallHooks, type HookServer } from './hooks'
+import { buildMenu } from './menu'
+import { PtyManager } from './pty'
+import { JsonStore } from './store'
+
+const isMac = process.platform === 'darwin'
+
+// Fundo transparente no Linux precisa de um visual com canal alfa.
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-transparent-visuals')
+
+app.setName('Baton')
+// Pasta de dados alternativa, para rodar uma segunda instância de teste sem mexer na sua.
+if (process.env.BATON_USER_DATA) app.setPath('userData', process.env.BATON_USER_DATA)
+
+let win: BrowserWindow | null = null
+let hookServer: HookServer
+const settingsStore = new JsonStore<Settings>('settings.json', DEFAULT_SETTINGS)
+const workspaceStore = new JsonStore<Workspace>('workspace.json', { projects: [], tabs: [] })
+let settings = settingsStore.read()
+
+const send = (channel: string, ...args: unknown[]): void => {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args)
+}
+
+const ptys = new PtyManager({
+  data: (id, data) => send('pty:data', id, data),
+  exit: (id, code) => send('pty:exit', id, code),
+  process: (id, name) => send('pty:process', id, name)
+})
+
+const watcher = new FileWatcher((path) => send('file:changed', path))
+
+function applyWindowEffects(): void {
+  if (!win || !isMac) return
+  win.setVibrancy(settings.blur ? settings.blurMaterial : null)
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 720,
+    minHeight: 460,
+    show: false,
+    title: 'Baton',
+    transparent: true,
+    backgroundColor: '#00000000',
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    trafficLightPosition: { x: 16, y: 16 },
+    vibrancy: isMac && settings.blur ? settings.blurMaterial : undefined,
+    visualEffectState: 'active',
+    icon: isMac ? undefined : join(__dirname, '../../build/icons/512x512.png'),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  })
+
+  buildMenu(win)
+  win.once('ready-to-show', () => win?.show())
+
+  // Links externos abrem no navegador, nunca dentro do app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+
+  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else win.loadFile(join(__dirname, '../renderer/index.html'))
+
+  win.on('closed', () => {
+    ptys.killAll()
+    win = null
+  })
+}
+
+function registerIpc(): void {
+  ipcMain.handle('app:info', (): PlatformInfo => ({
+    platform: process.platform,
+    home: homedir(),
+    defaultShell: process.env.SHELL || (isMac ? '/bin/zsh' : '/bin/bash')
+  }))
+
+  ipcMain.handle('settings:get', () => settings)
+  ipcMain.handle('settings:set', (_e, next: Settings) => {
+    const blurChanged = next.blur !== settings.blur || next.blurMaterial !== settings.blurMaterial
+    settings = { ...DEFAULT_SETTINGS, ...next }
+    settingsStore.write(settings)
+    if (blurChanged) applyWindowEffects()
+  })
+
+  ipcMain.handle('workspace:get', () => workspaceStore.read())
+  ipcMain.on('workspace:set', (_e, ws: Workspace) => workspaceStore.write(ws))
+
+  ipcMain.on('pty:spawn', (_e, id: string, cwd: string, cols: number, rows: number) => {
+    ptys.spawn(id, {
+      cwd,
+      cols,
+      rows,
+      shell: settings.shell,
+      env: { BATON_TAB_ID: id, BATON_PORT: String(hookServer.port), BATON_TOKEN: hookServer.token }
+    })
+  })
+  ipcMain.on('pty:write', (_e, id: string, data: string) => ptys.write(id, data))
+  ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
+  ipcMain.on('pty:kill', (_e, id: string) => ptys.kill(id))
+  ipcMain.handle('pty:cwd', (_e, id: string) => ptys.cwd(id))
+
+  ipcMain.handle('git:branch', (_e, cwd: string) => {
+    return new Promise<string | null>((resolve) => {
+      execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 1500 }, (err, out) => {
+        resolve(err ? null : out.trim() || null)
+      })
+    })
+  })
+
+  ipcMain.handle('fs:resolve', (_e, candidates: string[], bases: string[]) => resolvePaths(candidates, bases))
+  ipcMain.handle('fs:read', (_e, path: string) => {
+    const file = readTextFile(path)
+    watcher.watch(path)
+    return file
+  })
+  ipcMain.handle('fs:write', (_e, path: string, content: string) => writeTextFile(path, content))
+  ipcMain.on('fs:unwatch', (_e, path: string) => watcher.unwatch(path))
+
+  ipcMain.handle('dialog:folder', async () => {
+    if (!win) return null
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Escolha a pasta do projeto',
+      buttonLabel: 'Abrir projeto',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    return res.canceled ? null : res.filePaths[0]
+  })
+
+  ipcMain.handle('shell:reveal', (_e, path: string) => shell.showItemInFolder(path))
+  ipcMain.handle('shell:open-external', (_e, url: string) => {
+    if (/^https?:\/\//.test(url)) return shell.openExternal(url)
+  })
+
+  ipcMain.handle('menu:popup', (_e, items: ContextMenuItem[]) => {
+    return new Promise<string | null>((resolve) => {
+      let picked: string | null = null
+      const menu = Menu.buildFromTemplate(
+        items.map((it) =>
+          it.type === 'separator'
+            ? { type: 'separator' }
+            : { label: it.label, enabled: it.enabled !== false, click: () => (picked = it.id ?? null) }
+        )
+      )
+      menu.popup({ window: win ?? undefined, callback: () => setTimeout(() => resolve(picked), 0) })
+    })
+  })
+
+  ipcMain.on('app:focus', () => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    if (isMac) app.focus({ steal: true })
+  })
+  ipcMain.on('app:badge', (_e, text: string) => {
+    if (isMac) app.dock?.setBadge(text)
+    else app.setBadgeCount(Number(text) || 0)
+  })
+
+  ipcMain.handle('claude:hooks-installed', () => hooksInstalled())
+  ipcMain.handle('claude:install-hooks', () => {
+    installHooks()
+    return hooksInstalled()
+  })
+  ipcMain.handle('claude:uninstall-hooks', () => {
+    uninstallHooks()
+    return hooksInstalled()
+  })
+}
+
+app.whenReady().then(async () => {
+  hookServer = await startHookServer((tab, status) => send('claude:status', tab, status))
+  registerIpc()
+  createWindow()
+
+  app.on('activate', () => {
+    if (!win) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  app.quit()
+})
+
+app.on('before-quit', () => {
+  settingsStore.flush()
+  workspaceStore.flush()
+  ptys.killAll()
+  watcher.closeAll()
+  hookServer?.server.close()
+})

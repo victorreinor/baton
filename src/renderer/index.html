@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Baton</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ws: http://localhost:*"
+    />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <aside id="sidebar" class="sidebar" aria-label="Projetos e abas"></aside>
+      <main class="main">
+        <header id="header" class="header"></header>
+        <div id="workspace" class="workspace">
+          <div id="terminals" class="terminals"></div>
+          <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" hidden></div>
+          <section id="editor" class="editor" aria-label="Editor" hidden></section>
+        </div>
+      </main>
+    </div>
+    <div id="settings-root"></div>
+    <div id="tooltip" class="tooltip" hidden></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

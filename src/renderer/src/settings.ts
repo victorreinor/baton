@@ -1,0 +1,258 @@
+import { DEFAULT_SETTINGS, type BlurMaterial, type PlatformInfo, type Settings } from '@shared/types'
+import { h, icon } from './dom'
+
+const MATERIALS: { id: BlurMaterial; label: string }[] = [
+  { id: 'under-window', label: 'Escuro suave (padrão)' },
+  { id: 'hud', label: 'Escuro intenso' },
+  { id: 'sidebar', label: 'Barra lateral do macOS' },
+  { id: 'fullscreen-ui', label: 'Tela cheia' },
+  { id: 'window', label: 'Janela' },
+  { id: 'content', label: 'Conteúdo' }
+]
+
+export interface SettingsPanelOptions {
+  info: PlatformInfo
+  get(): Settings
+  update(patch: Partial<Settings>): void
+}
+
+let open: HTMLElement | null = null
+
+export function isSettingsOpen(): boolean {
+  return !!open
+}
+
+export function closeSettings(): void {
+  open?.remove()
+  open = null
+}
+
+export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): void {
+  if (open) return closeSettings()
+  const s = opts.get()
+  const isMac = opts.info.platform === 'darwin'
+
+  const range = (id: string, value: number, min: number, max: number, step: number, fmt: (v: number) => string, onInput: (v: number) => void) => {
+    const out = h('output', { for: id }, fmt(value))
+    const input = h('input', {
+      id,
+      type: 'range',
+      min: String(min),
+      max: String(max),
+      step: String(step),
+      value: String(value),
+      oninput: (e: Event) => {
+        const v = Number((e.target as HTMLInputElement).value)
+        out.textContent = fmt(v)
+        onInput(v)
+      }
+    })
+    return h('div', { class: 'range' }, input, out)
+  }
+
+  const toggle = (id: string, checked: boolean, onChange: (v: boolean) => void, disabled = false) =>
+    h('input', {
+      id,
+      type: 'checkbox',
+      role: 'switch',
+      class: 'switch',
+      checked,
+      disabled,
+      onchange: (e: Event) => onChange((e.target as HTMLInputElement).checked)
+    })
+
+  const row = (labelFor: string, label: string, hint: string | null, control: Node) =>
+    h('div', { class: 'row' }, h('div', { class: 'row-text' }, h('label', { for: labelFor }, label), hint ? h('small', {}, hint) : null), control)
+
+  const stackRow = (labelFor: string, label: string, hint: string | null, control: Node) =>
+    h('div', { class: 'row stack' }, h('div', { class: 'row-text' }, h('label', { for: labelFor }, label), hint ? h('small', {}, hint) : null), control)
+
+  // ----- Aparência -----
+  const blurHint = isMac
+    ? 'Desfoca o que está atrás da janela. Só aparece com a opacidade abaixo de 100%.'
+    : 'No Linux, o desfoque depende do compositor (no KDE, ative o efeito “Desfoque”). A transparência funciona em qualquer compositor.'
+
+  const materialSelect = h(
+    'select',
+    {
+      id: 'set-material',
+      class: 'field',
+      disabled: !isMac || !s.blur,
+      onchange: (e: Event) => opts.update({ blurMaterial: (e.target as HTMLSelectElement).value as BlurMaterial })
+    },
+    ...MATERIALS.map((m) => h('option', { value: m.id, selected: m.id === s.blurMaterial }, m.label))
+  )
+
+  // ----- Claude Code -----
+  const hookStatus = h('div', { class: 'status-line off' }, 'Verificando…')
+  const hookButton = h('button', { class: 'btn secondary' }, '…')
+  const refreshHooks = async (installed?: boolean) => {
+    const on = installed ?? (await window.baton.hooksInstalled())
+    hookStatus.className = `status-line ${on ? 'ok' : 'off'}`
+    hookStatus.replaceChildren(on ? icon('check', 14) : h('span', { class: 'dot' }), on ? 'Integração ativa' : 'Integração desligada')
+    hookButton.textContent = on ? 'Remover integração' : 'Ativar integração'
+    hookButton.onclick = async () => {
+      hookButton.disabled = true
+      try {
+        await refreshHooks(on ? await window.baton.uninstallHooks() : await window.baton.installHooks())
+      } finally {
+        hookButton.disabled = false
+      }
+    }
+  }
+  void refreshHooks()
+
+  const shortcuts: [string, string][] = [
+    ['Nova aba', isMac ? '⌘T' : 'Ctrl+Shift+T'],
+    ['Fechar aba', isMac ? '⌘W' : 'Ctrl+Shift+W'],
+    ['Ir para a aba 1–9', isMac ? '⌘1–9' : 'Alt+1–9'],
+    ['Próxima / anterior', isMac ? '⌘⇧] / ⌘⇧[' : 'Ctrl+PgDn / PgUp'],
+    ['Renomear aba', isMac ? '⌘⇧R' : 'Ctrl+Shift+R'],
+    ['Novo projeto', isMac ? '⌘⇧O' : 'Ctrl+Shift+O'],
+    ['Mostrar ou esconder o editor', isMac ? '⌘E' : 'Ctrl+Shift+E'],
+    ['Abrir caminho no editor', isMac ? '⌘ + clique' : 'Ctrl + clique'],
+    ['Limpar terminal', isMac ? '⌘K' : 'Ctrl+Shift+K'],
+    ['Configurações', isMac ? '⌘,' : 'Ctrl+,']
+  ]
+
+  const panel = h(
+    'div',
+    { class: 'settings', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'settings-title' },
+    h(
+      'div',
+      { class: 'settings-head' },
+      h('h2', { id: 'settings-title' }, 'Configurações'),
+      h('button', { class: 'ib', 'aria-label': 'Fechar configurações', onclick: closeSettings }, icon('close', 16))
+    ),
+
+    h('h3', {}, 'Janela'),
+    stackRow(
+      'set-opacity',
+      'Opacidade do fundo',
+      'O texto continua 100% nítido; só o fundo fica transparente.',
+      range('set-opacity', Math.round(s.opacity * 100), 30, 100, 1, (v) => `${v}%`, (v) => opts.update({ opacity: v / 100 }))
+    ),
+    row(
+      'set-blur',
+      'Desfoque atrás da janela',
+      blurHint,
+      toggle(
+        'set-blur',
+        isMac && s.blur,
+        (v) => {
+          materialSelect.disabled = !v
+          opts.update({ blur: v })
+        },
+        !isMac
+      )
+    ),
+    row('set-material', 'Estilo do desfoque', isMac ? 'Cada estilo tem um tom e uma intensidade diferentes.' : null, materialSelect),
+
+    h('h3', {}, 'Texto'),
+    stackRow(
+      'set-font',
+      'Fonte do terminal',
+      'Uma lista separada por vírgulas; a primeira instalada é usada. Para o tema spaceship, use uma Nerd Font.',
+      h('input', {
+        id: 'set-font',
+        class: 'field wide mono',
+        value: s.fontFamily,
+        spellcheck: false,
+        onchange: (e: Event) => opts.update({ fontFamily: (e.target as HTMLInputElement).value || DEFAULT_SETTINGS.fontFamily })
+      })
+    ),
+    stackRow(
+      'set-size',
+      'Tamanho da fonte',
+      null,
+      range('set-size', s.fontSize, 10, 22, 1, (v) => `${v}px`, (v) => opts.update({ fontSize: v }))
+    ),
+    stackRow(
+      'set-lh',
+      'Altura da linha',
+      null,
+      range('set-lh', s.lineHeight, 1, 1.6, 0.05, (v) => v.toFixed(2), (v) => opts.update({ lineHeight: v }))
+    ),
+    row(
+      'set-cursor',
+      'Cursor',
+      null,
+      h(
+        'select',
+        {
+          id: 'set-cursor',
+          class: 'field',
+          onchange: (e: Event) => opts.update({ cursorStyle: (e.target as HTMLSelectElement).value as Settings['cursorStyle'] })
+        },
+        h('option', { value: 'block', selected: s.cursorStyle === 'block' }, 'Bloco'),
+        h('option', { value: 'bar', selected: s.cursorStyle === 'bar' }, 'Barra'),
+        h('option', { value: 'underline', selected: s.cursorStyle === 'underline' }, 'Sublinhado')
+      )
+    ),
+    row('set-blink', 'Cursor piscando', null, toggle('set-blink', s.cursorBlink, (v) => opts.update({ cursorBlink: v }))),
+
+    h('h3', {}, 'Terminal'),
+    stackRow(
+      'set-shell',
+      'Shell',
+      `Vazio usa o seu shell padrão (${opts.info.defaultShell}), com o seu .zshrc e oh-my-zsh. Vale para abas novas.`,
+      h('input', {
+        id: 'set-shell',
+        class: 'field wide mono',
+        value: s.shell,
+        placeholder: opts.info.defaultShell,
+        spellcheck: false,
+        onchange: (e: Event) => opts.update({ shell: (e.target as HTMLInputElement).value.trim() })
+      })
+    ),
+    row(
+      'set-scrollback',
+      'Linhas de histórico',
+      'Quanto dá para rolar para cima em cada aba.',
+      h('input', {
+        id: 'set-scrollback',
+        class: 'field num mono',
+        type: 'number',
+        min: '1000',
+        max: '200000',
+        step: '1000',
+        value: String(s.scrollback),
+        onchange: (e: Event) => opts.update({ scrollback: Math.max(1000, Number((e.target as HTMLInputElement).value) || 10000) })
+      })
+    ),
+
+    h('h3', {}, 'Claude Code'),
+    h(
+      'div',
+      { class: 'row stack' },
+      h(
+        'div',
+        { class: 'row-text' },
+        h('span', { class: 'label' }, 'Status das sessões nas abas'),
+        h(
+          'small',
+          {},
+          'Adiciona hooks em ~/.claude/settings.json para cada aba mostrar se o Claude está trabalhando, esperando você ou terminou. Fora do Baton os hooks não fazem nada. Antes de alterar, o arquivo é copiado para settings.json.baton-backup.'
+        )
+      ),
+      h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px' }, hookStatus, hookButton)
+    ),
+
+    h('h3', {}, 'Atalhos'),
+    h('div', { class: 'shortcuts' }, ...shortcuts.flatMap(([label, keys]) => [h('span', {}, label), h('kbd', {}, keys)]))
+  )
+
+  const backdrop = h('div', {
+    class: 'settings-backdrop',
+    onmousedown: (e: MouseEvent) => {
+      if (e.target === backdrop) closeSettings()
+    },
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSettings()
+    }
+  }, panel)
+
+  root.append(backdrop)
+  open = backdrop
+  ;(panel.querySelector('input,select,button') as HTMLElement | null)?.focus()
+}

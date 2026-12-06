@@ -1,0 +1,96 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" height="128" alt="Ícone do Baton: uma batuta de maestro com o rastro do gesto em azul, âmbar e verde">
+
+# Baton
+
+**Um terminal para reger várias sessões do Claude Code ao mesmo tempo. As abas ficam numa barra lateral, agrupadas por projeto, e cada uma mostra se o Claude está trabalhando, esperando você ou já terminou. Clique num caminho de arquivo e ele abre num editor ali do lado.**
+
+![Electron](https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-testado-111?logo=apple)
+![Linux](https://img.shields.io/badge/Linux-em%20breve-555?logo=linux&logoColor=white)
+![Status](https://img.shields.io/badge/status-protótipo-f5b544)
+
+</div>
+
+## O que ele faz
+
+- **Seu terminal de sempre.** Cada aba roda o seu shell de login (`zsh -l`), então o oh-my-zsh, o tema, os aliases e os plugins entram do jeito que estão.
+- **Abas na lateral, por projeto.** Cada pasta vira um grupo com as abas dela. A aba ativa fica bem destacada, e o nome dela aparece grande no topo. O nome segue o programa que está rodando (`claude`, `vim`, `python`…), ou o nome que você der com dois cliques.
+- **Status do Claude em cada aba.** *trabalhando* (azul), *esperando você* (âmbar) ou *terminou* (verde). Quando uma sessão para e você está em outra aba ou em outro app, chega uma notificação, e o ícone no Dock mostra quantas estão esperando você.
+- **Caminho clicável.** <kbd>⌘</kbd> + clique em `src/app.ts:42` abre o arquivo no editor embutido (Monaco, o mesmo do VS Code) já na linha certa. Se o Claude mudar o arquivo enquanto ele está aberto, o editor recarrega sozinho. Links `https://` abrem no navegador.
+- **Janela transparente e desfocada.** Dá para ajustar a opacidade do fundo e ligar o desfoque do que está atrás da janela. O texto continua nítido.
+- **Arrastar arquivos** do Finder para o terminal cola os caminhos, o que é útil para mandar arquivos ao Claude.
+- **Abas restauradas.** Ao reabrir o app, os projetos e as abas voltam como estavam (cada shell é recriado na pasta do projeto).
+
+## Rodar
+
+Precisa do Node 22 ou mais novo e das Command Line Tools da Apple (`xcode-select --install`), porque o `node-pty` é compilado na instalação.
+
+```sh
+git clone git@github.com:victorreinor/baton.git
+cd baton
+npm install
+npm run build && npm start   # versão compilada
+npm run dev                  # com recarga automática, para mexer no código
+```
+
+Para gerar o app instalável:
+
+```sh
+npm run dist:mac     # dist/Baton-<versão>.dmg
+npm run dist:linux   # AppImage e .deb
+```
+
+## Ligar o status do Claude
+
+Abra **Configurações** (<kbd>⌘</kbd> <kbd>,</kbd>) e, em **Claude Code**, clique em **Ativar integração**. Isso adiciona hooks em `~/.claude/settings.json`; antes, o arquivo original é copiado para `settings.json.baton-backup`. Os hooks de outras ferramentas continuam lá.
+
+Como funciona: cada aba recebe `BATON_TAB_ID`, `BATON_PORT` e `BATON_TOKEN` no ambiente. Os hooks mandam o evento do Claude (`UserPromptSubmit`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`, `SessionEnd`) para um servidor HTTP do Baton que só escuta em `127.0.0.1`. Fora do Baton essas variáveis não existem, e o hook sai sem fazer nada.
+
+Para desfazer, clique em **Remover integração**.
+
+## Atalhos
+
+| Ação | macOS | Linux |
+|---|---|---|
+| Nova aba | <kbd>⌘T</kbd> | <kbd>Ctrl+Shift+T</kbd> |
+| Fechar aba | <kbd>⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |
+| Ir para a aba 1–9 | <kbd>⌘1</kbd>–<kbd>⌘9</kbd> | <kbd>Alt+1</kbd>–<kbd>Alt+9</kbd> |
+| Próxima / anterior | <kbd>⌘⇧]</kbd> / <kbd>⌘⇧[</kbd> ou <kbd>Ctrl+Tab</kbd> | <kbd>Ctrl+PgDn</kbd> / <kbd>Ctrl+PgUp</kbd> |
+| Renomear aba | <kbd>⌘⇧R</kbd> ou dois cliques | <kbd>Ctrl+Shift+R</kbd> |
+| Novo projeto | <kbd>⌘⇧O</kbd> | <kbd>Ctrl+Shift+O</kbd> |
+| Mostrar ou esconder o editor | <kbd>⌘E</kbd> | <kbd>Ctrl+Shift+E</kbd> |
+| Salvar no editor | <kbd>⌘S</kbd> | <kbd>Ctrl+S</kbd> |
+| Limpar terminal | <kbd>⌘K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
+| Tamanho da fonte | <kbd>⌘=</kbd> / <kbd>⌘-</kbd> / <kbd>⌘0</kbd> | <kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd> |
+| Configurações | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
+
+No terminal do Mac também valem <kbd>⌘←</kbd>/<kbd>⌘→</kbd> (início e fim da linha), <kbd>⌥←</kbd>/<kbd>⌥→</kbd> (palavra), <kbd>⌘⌫</kbd> (apaga a linha) e <kbd>⇧↩</kbd> (nova linha no Claude Code).
+
+## Como é feito
+
+| Peça | Escolha |
+|---|---|
+| App | Electron 45 + electron-vite, TypeScript sem framework de UI |
+| Terminal | xterm.js 6 com renderização por WebGL (só na aba visível) |
+| Shell | node-pty no processo principal, com a saída em lotes de 5 ms |
+| Editor | Monaco, carregado só na primeira vez que um arquivo é aberto |
+
+```
+src/
+  main/       processo principal: janela, shells (pty.ts), hooks do Claude (hooks.ts), arquivos, menu
+  preload/    a ponte segura entre a janela e o processo principal
+  renderer/   a interface: barra lateral, terminal, editor, configurações
+  shared/     tipos usados pelos dois lados
+```
+
+As configurações e as abas ficam em `~/Library/Application Support/Baton/` (macOS) ou `~/.config/Baton/` (Linux).
+
+## Próximos passos
+
+- [ ] Testar e ajustar no Ubuntu
+- [ ] Dividir a tela em dois terminais
+- [ ] Painel com o diff do que o Claude mudou
+- [ ] Restaurar o conteúdo das abas, não só as pastas
+- [ ] Temas
