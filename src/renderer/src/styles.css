@@ -342,15 +342,20 @@ select:focus-visible {
   mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
 }
 
-.tab.active .tab-name.overflowing .marquee,
+/* Na aba ativa, vai e volta uma vez (ROLLS em main.ts); sob o mouse, sem parar. */
+.tab-name.rolling .marquee,
 .tab:hover .tab-name.overflowing .marquee {
   animation-name: marquee;
   animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
+  animation-iteration-count: 2;
   animation-direction: alternate;
 }
 
-.tab.active .tab-name.overflowing,
+.tab:hover .tab-name.overflowing .marquee {
+  animation-iteration-count: infinite;
+}
+
+.tab-name.rolling,
 .tab:hover .tab-name.overflowing {
   mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
 }
@@ -404,8 +409,15 @@ select:focus-visible {
   flex: none;
 }
 
+/* Oito passos por volta: girar liso redesenha a janela transparente 60 vezes por segundo. */
 .spin {
-  animation: spin 0.9s linear infinite;
+  animation: spin 1s steps(8) infinite;
+}
+
+/* Janela fora de foco: a animação para onde está; o status e o cronômetro continuam valendo. */
+body.unfocused .spin,
+body.unfocused .tab-name .marquee {
+  animation-play-state: paused;
 }
 
 @keyframes spin {

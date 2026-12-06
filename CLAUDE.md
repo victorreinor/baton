@@ -15,8 +15,9 @@ Terminal em Electron para orquestrar sessões do Claude Code. Interface e textos
 
 - `node-pty` é nativo: o `postinstall` recompila para a versão do Electron. Se o terminal não abrir depois de atualizar o Electron, rode `npm run rebuild`.
 - O Monaco só é importado por `exports` do pacote: use `monaco-editor/editor/...` e `monaco-editor/language/...`, nunca `monaco-editor/esm/vs/...`.
-- Compilar com o app aberto troca os arquivos de `out/`. O Monaco é pré-carregado logo depois da abertura para que uma janela já aberta não perca o editor, mas o resto do código só muda reabrindo o app.
+- Compilar com o app aberto troca os arquivos de `out/`. Rodando do código (`npm start`/`npm run dev`), o Monaco é pré-carregado logo depois da abertura para que uma janela já aberta não perca o editor; no app instalado ele só carrega ao abrir o primeiro arquivo (economiza ~80 MB). O resto do código só muda reabrindo o app.
 - Com o mouse capturado pelo programa (Claude Code em tela cheia), o xterm não ativa links; `terminal.ts` intercepta o clique sobre um link já encontrado (`linkCache`).
 - Um contexto WebGL por aba visível; a aba escondida descarta o seu (o Chromium limita uns 16 contextos).
 - Os hooks do Claude ficam em `~/.claude/settings.json`, marcados pela string `BATON_TAB_ID`. A instalação e a remoção só mexem nas entradas com essa marca.
 - No Mac, `⌘ + tecla` nunca chega ao shell (`handleKey` em `terminal.ts`); os atalhos do app são do menu (`menu.ts`). No Linux, os atalhos levam `Shift` para não roubar `Ctrl+T`, `Ctrl+W` etc. do terminal.
+- Animação contínua (spinner liso, letreiro sem fim) faz a janela transparente redesenhar a 60 fps: medido, 5 a 10% de CPU com o app parado. Use `steps()` ou animação que termina.

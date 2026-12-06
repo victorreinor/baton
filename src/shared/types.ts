@@ -105,6 +105,8 @@ export interface PlatformInfo {
   platform: NodeJS.Platform
   home: string
   defaultShell: string
+  /** App instalado (empacotado): os arquivos dele não mudam com uma compilação nova. */
+  packaged: boolean
 }
 
 export interface GitInfo {

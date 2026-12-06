@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -165,11 +166,42 @@ function createWindow(): void {
   })
 }
 
+/**
+ * Raiz e pasta .git de cada pasta já vista. A barra lateral pergunta a cada poucos segundos por aba,
+ * então o git só roda na primeira vez; o branch sai do arquivo HEAD, sem abrir processo.
+ * Pasta fora de um repositório é perguntada de novo depois de um tempo (pode ter levado um git init).
+ */
+const repos = new Map<string, { root: string; gitDir: string } | { none: number }>()
+
+async function gitInfo(cwd: string): Promise<GitInfo> {
+  let repo = repos.get(cwd)
+  if (!repo || ('none' in repo && Date.now() - repo.none > 30_000)) {
+    const out = await new Promise<string | null>((resolve) => {
+      execFile('git', ['-C', cwd, 'rev-parse', '--show-toplevel', '--absolute-git-dir'], { timeout: 1500 }, (err, out) => resolve(err ? null : out))
+    })
+    const [root, gitDir] = out?.trim().split('\n') ?? []
+    repo = root && gitDir ? { root, gitDir } : { none: Date.now() }
+    repos.set(cwd, repo)
+  }
+  if ('none' in repo) return { root: null, branch: null }
+  try {
+    // "ref: refs/heads/main" (vale até sem commits); em detached HEAD, o hash.
+    const head = readFileSync(join(repo.gitDir, 'HEAD'), 'utf8').trim()
+    const branch = head.startsWith('ref: ') ? head.slice(5).replace(/^refs\/heads\//, '') : head.slice(0, 7)
+    return { root: repo.root, branch }
+  } catch {
+    // O repositório sumiu: descobre de novo na próxima vez.
+    repos.delete(cwd)
+    return { root: null, branch: null }
+  }
+}
+
 function registerIpc(): void {
   ipcMain.handle('app:info', (): PlatformInfo => ({
     platform: process.platform,
     home: homedir(),
-    defaultShell: process.env.SHELL || (isMac ? '/bin/zsh' : '/bin/bash')
+    defaultShell: process.env.SHELL || (isMac ? '/bin/zsh' : '/bin/bash'),
+    packaged: app.isPackaged
   }))
 
   ipcMain.handle('settings:get', () => settings)
@@ -198,17 +230,7 @@ function registerIpc(): void {
 
   ipcMain.handle('pty:cwds', (_e, ids: string[]) => ptys.cwds(ids))
 
-  const git = (cwd: string, args: string[]) =>
-    new Promise<string | null>((resolve) => {
-      execFile('git', ['-C', cwd, ...args], { timeout: 1500 }, (err, out) => resolve(err ? null : out.trim() || null))
-    })
-  /** Raiz do repositório e branch. symbolic-ref funciona até sem commits; em detached HEAD, o hash curto. */
-  ipcMain.handle('git:info', async (_e, cwd: string): Promise<GitInfo> => {
-    const root = await git(cwd, ['rev-parse', '--show-toplevel'])
-    if (!root) return { root: null, branch: null }
-    const branch = (await git(cwd, ['symbolic-ref', '--short', 'HEAD'])) ?? (await git(cwd, ['rev-parse', '--short', 'HEAD']))
-    return { root, branch }
-  })
+  ipcMain.handle('git:info', (_e, cwd: string) => gitInfo(cwd))
 
   ipcMain.handle('fs:resolve', (_e, candidates: string[], bases: string[]) => resolvePaths(candidates, bases))
   ipcMain.handle('fs:read', (_e, path: string) => {

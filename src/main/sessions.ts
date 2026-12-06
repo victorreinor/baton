@@ -59,6 +59,19 @@ async function summarize(file: string, size: number): Promise<Omit<ClaudeSession
   return { title: custom ?? ai ?? first!.slice(0, 140), cwd: cwd ?? '', branch }
 }
 
+type Summary = Awaited<ReturnType<typeof summarize>>
+
+/** Resumo de cada conversa enquanto o arquivo não muda: reabrir a lista não relê dezenas de MB. */
+const summaries = new Map<string, { mtime: number; summary: Summary }>()
+
+async function cachedSummary(file: string, mtime: number, size: number): Promise<Summary> {
+  const hit = summaries.get(file)
+  if (hit?.mtime === mtime) return hit.summary
+  const summary = await summarize(file, size).catch(() => null)
+  summaries.set(file, { mtime, summary })
+  return summary
+}
+
 /** Conversas das pastas pedidas, da mais recente para a mais antiga. */
 export async function listSessions(dirs: string[], limit = 40): Promise<ClaudeSession[]> {
   const base = join(homedir(), '.claude', 'projects')
@@ -86,7 +99,7 @@ export async function listSessions(dirs: string[], limit = 40): Promise<ClaudeSe
   const out: ClaudeSession[] = []
   for (const f of files) {
     if (out.length >= limit) break
-    const s = await summarize(f.file, f.size).catch(() => null)
+    const s = await cachedSummary(f.file, f.mtime, f.size)
     if (s) out.push({ id: f.id, mtime: f.mtime, ...s, cwd: s.cwd || f.dir })
   }
   return out

@@ -38,7 +38,8 @@ const rt = new Map<string, Runtime>()
 const projectBranch = new Map<string, string | null>()
 let filter = ''
 let renaming: { kind: 'tab' | 'project'; id: string } | null = null
-let renderQueued = false
+/** O que falta redesenhar no próximo quadro: tudo ou só o cabeçalho. */
+let queued: 'all' | 'header' | null = null
 let dragging: { kind: 'tab' | 'group'; id: string } | null = null
 let pendingSidebar = false
 /** Cotas da conta (são as mesmas em todas as abas): a última que chegou. */
@@ -371,6 +372,7 @@ function setStatus(id: string, status: ClaudeStatus | null): void {
   if (!t) return
   const r = runtime(id)
   const before = r.status
+  if ((status ?? undefined) === before) return
   if (status) r.status = status
   else delete r.status
   const now = Date.now()
@@ -403,8 +405,15 @@ function setInfo(id: string, info: ClaudeInfo): void {
   const r = runtime(id)
   const defined = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) as ClaudeInfo
   r.info = { ...r.info, ...defined, at: Date.now() }
-  if (info.fiveH !== undefined || info.sevenD !== undefined) quota = { fiveH: info.fiveH ?? quota.fiveH, sevenD: info.sevenD ?? quota.sevenD }
-  queueRender()
+  if (info.fiveH !== undefined || info.sevenD !== undefined) {
+    const next = { fiveH: info.fiveH ?? quota.fiveH, sevenD: info.sevenD ?? quota.sevenD }
+    if (next.fiveH !== quota.fiveH || next.sevenD !== quota.sevenD) {
+      quota = next
+      renderQuota()
+    }
+  }
+  // Na barra lateral, o contexto aparece pelo tickTimers; os chips ficam no cabeçalho da aba ativa.
+  if (id === ws.activeTabId) queueRender('header')
 }
 
 /** 75 s → "1m 15s"; 2 h → "2h 0m". */
@@ -573,13 +582,15 @@ function updateBadge(): void {
 
 // ---------- render ----------
 
-function queueRender(): void {
-  if (renderQueued) return
-  renderQueued = true
-  requestAnimationFrame(() => {
-    renderQueued = false
-    render()
-  })
+function queueRender(part: 'all' | 'header' = 'all'): void {
+  if (!queued)
+    requestAnimationFrame(() => {
+      const p = queued
+      queued = null
+      if (p === 'all') render()
+      else renderHeader()
+    })
+  if (queued !== 'all') queued = part
 }
 
 function render(): void {
@@ -746,11 +757,18 @@ function renderSidebar(force = false): void {
   requestAnimationFrame(setupMarquees)
 }
 
+/** Aba ativa (e nome) cujo letreiro está rolando, e desde quando. */
+let rolling = { key: '', at: 0 }
+/** Passadas do letreiro na aba ativa (2 = vai e volta). Animar sem parar redesenha a janela inteira a cada quadro. */
+const ROLLS = 2
+
 /**
- * Nome maior que a aba rola de um lado para o outro (na aba ativa e na que está sob o mouse).
- * A fase vem do relógio, então redesenhar a barra lateral não reinicia o movimento.
+ * Nome maior que a aba rola de um lado para o outro: na aba ativa, algumas vezes depois de ela ficar
+ * ativa (ou trocar de nome); sob o mouse, sem parar. A fase vem do relógio, então redesenhar a barra
+ * lateral não reinicia o movimento.
  */
 function setupMarquees(): void {
+  const now = performance.now()
   for (const box of projectsEl.querySelectorAll<HTMLElement>('.tab-name')) {
     const inner = box.firstElementChild as HTMLElement | null
     if (!inner) continue
@@ -758,9 +776,19 @@ function setupMarquees(): void {
     box.classList.toggle('overflowing', overflow > 2)
     if (overflow <= 2) continue
     const seconds = 2.5 + overflow / 28
+    let elapsed = (now / 1000) % (seconds * 2)
+    if (box.closest('.tab.active')) {
+      const key = `${ws.activeTabId}|${inner.textContent}`
+      if (rolling.key !== key) rolling = { key, at: now }
+      elapsed = (now - rolling.at) / 1000
+      if (elapsed < seconds * ROLLS) {
+        box.classList.add('rolling')
+        inner.addEventListener('animationend', () => box.classList.remove('rolling'), { once: true })
+      }
+    }
     inner.style.setProperty('--shift', `${-overflow - 4}px`)
     inner.style.animationDuration = `${seconds}s`
-    inner.style.animationDelay = `${-((performance.now() / 1000) % (seconds * 2))}s`
+    inner.style.animationDelay = `${-elapsed}s`
   }
 }
 
@@ -1249,11 +1277,23 @@ async function init(): Promise<void> {
   if (!ws.tabs.length) await newTab({ cwd: info.home })
   else activate(tabById(ws.activeTabId)?.id ?? orderedTabs()[0].id)
 
-  setInterval(() => void syncTabs(), 2500)
+  // Com a janela minimizada ou coberta, não lê pastas nem branches; volta a ler ao reaparecer.
+  setInterval(() => {
+    if (!document.hidden) void syncTabs()
+  }, 2500)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void syncTabs()
+  })
 
-  // Carrega o editor em segundo plano: o primeiro arquivo abre na hora, e uma compilação nova
-  // do app não quebra uma janela que já estava aberta.
-  requestIdleCallback(() => void loadMonaco().catch(() => {}), { timeout: 3000 })
+  // No app instalado, o editor (~80 MB) só carrega ao abrir o primeiro arquivo. Rodando do código,
+  // carrega logo, para uma compilação nova não quebrar o editor de uma janela já aberta.
+  if (!info.packaged) requestIdleCallback(() => void loadMonaco().catch(() => {}), { timeout: 3000 })
+
+  // Com o Baton em segundo plano, spinner e letreiro param de girar (o cronômetro segue normal).
+  const syncFocus = () => document.body.classList.toggle('unfocused', !document.hasFocus())
+  window.addEventListener('focus', syncFocus)
+  window.addEventListener('blur', syncFocus)
+  syncFocus()
 }
 
 void init()
