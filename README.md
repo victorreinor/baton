@@ -63,6 +63,8 @@ Para desfazer, clique em **Remover integração**.
 | Novo projeto | <kbd>⌘⇧O</kbd> | <kbd>Ctrl+Shift+O</kbd> |
 | Mostrar ou esconder o editor | <kbd>⌘E</kbd> | <kbd>Ctrl+Shift+E</kbd> |
 | Salvar no editor | <kbd>⌘S</kbd> | <kbd>Ctrl+S</kbd> |
+| Fechar o arquivo do editor (com o foco nele) | <kbd>⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |
+| Fechar aba ou arquivo | clique com o botão do meio | clique com o botão do meio |
 | Limpar terminal | <kbd>⌘K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
 | Tamanho da fonte | <kbd>⌘=</kbd> / <kbd>⌘-</kbd> / <kbd>⌘0</kbd> | <kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd> |
 | Configurações | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |

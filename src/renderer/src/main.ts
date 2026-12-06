@@ -420,6 +420,12 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
     'div',
     {
       class: `tab${active ? ' active' : ''}`,
+      onmousedown: (e: MouseEvent) => {
+        if (e.button === 1) e.preventDefault()
+      },
+      onauxclick: (e: MouseEvent) => {
+        if (e.button === 1) void requestCloseTab(t.id)
+      },
       oncontextmenu: (e: MouseEvent) => {
         e.preventDefault()
         void tabMenu(t)
@@ -590,7 +596,11 @@ function handleMenu(cmd: MenuCommand): void {
     case 'new-tab':
       return newTab()
     case 'close-tab':
-      if (ws.activeTabId) void requestCloseTab(ws.activeTabId)
+      if (editor.focused) {
+        void editor.closeActive().then(() => {
+          if (!editor.visible) activeView()?.focus()
+        })
+      } else if (ws.activeTabId) void requestCloseTab(ws.activeTabId)
       return
     case 'next-tab':
       return cycle(1)

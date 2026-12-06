@@ -75,6 +75,15 @@ export class EditorPane {
     return this.files.length > 0
   }
 
+  /** O foco do teclado está no editor (aí o ⌘W fecha o arquivo, não a aba do terminal). */
+  get focused(): boolean {
+    return this.visible && this.root.contains(document.activeElement)
+  }
+
+  async closeActive(): Promise<void> {
+    if (this.active) await this.close(this.active)
+  }
+
   show(): void {
     if (this.visible) return
     this.root.hidden = false
@@ -221,8 +230,10 @@ export class EditorPane {
     if (this.active === file) {
       this.active = undefined
       const next = this.files[Math.min(idx, this.files.length - 1)]
-      if (next) this.activate(next)
-      else {
+      if (next) {
+        this.activate(next)
+        this.editor?.focus()
+      } else {
         this.editor?.setModel(null)
         this.hide()
       }
@@ -270,7 +281,17 @@ export class EditorPane {
         const dirty = this.isDirty(f)
         return h(
           'div',
-          { class: `editor-tab${f === this.active ? ' active' : ''}`, title: f.path },
+          {
+            class: `editor-tab${f === this.active ? ' active' : ''}`,
+            title: f.path,
+            // Botão do meio (rodinha) fecha, como no navegador.
+            onmousedown: (e: MouseEvent) => {
+              if (e.button === 1) e.preventDefault()
+            },
+            onauxclick: (e: MouseEvent) => {
+              if (e.button === 1) void this.close(f)
+            }
+          },
           h(
             'button',
             { class: 'pick', role: 'tab', 'aria-selected': String(f === this.active), onclick: () => this.activate(f) },
