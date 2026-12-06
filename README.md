@@ -43,7 +43,13 @@ npm run build && npm start   # versão compilada
 npm run dev                  # com recarga automática, para mexer no código
 ```
 
-Para gerar o app instalável:
+Para instalar no Mac, em Aplicativos (aparece no Spotlight, no Launchpad e no Dock):
+
+```sh
+npm run install:mac   # feche o Baton antes; rode de novo para atualizar
+```
+
+Para gerar o instalador:
 
 ```sh
 npm run dist:mac     # dist/Baton-<versão>.dmg
@@ -106,3 +112,10 @@ As configurações e as abas ficam em `~/Library/Application Support/Baton/` (ma
 - [ ] Testar e ajustar no Ubuntu
 - [ ] Painel com o diff do que o Claude mudou
 - [ ] Restaurar o conteúdo das abas, não só as pastas
+- [ ] Pasta de trabalho separada (git worktree) para cada tarefa
+- [ ] Reabrir o app com as sessões do Claude retomadas: o Baton já sabe qual conversa estava em cada aba, então pode rodar `claude --resume` sozinho
+- [ ] Buscar no terminal (⌘F) em tudo o que já passou pela aba
+- [ ] Biblioteca de prompts: guardar os prompts mais usados e mandar pela paleta para a aba atual
+- [ ] Mandar o mesmo prompt para várias abas de uma vez (o mesmo ajuste em vários repositórios)
+- [ ] Status do CI na barra lateral, ao lado da branch de cada grupo: rodando, passou ou quebrou
+- [ ] Aviso no celular quando uma sessão fica esperando você
