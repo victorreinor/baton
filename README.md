@@ -18,6 +18,13 @@
 - **Seu terminal de sempre.** Cada aba roda o seu shell de login (`zsh -l`), então o oh-my-zsh, o tema, os aliases e os plugins entram do jeito que estão.
 - **Abas na lateral, agrupadas sozinhas.** Cada aba fica no grupo do repositório git em que está, com a branch ao lado: deu `cd mordor-2`, ela passa para o grupo **mordor-2**. Fora de um repositório, o grupo é a própria pasta. Grupo sem abas some. A aba ativa fica bem destacada, e o nome dela aparece grande no topo. Numa aba com o Claude, o nome é o da sessão (o que você der com `/rename`, ou o título que o Claude cria sozinho); nas outras, o programa que está rodando (`vim`, `python`…). Um nome dado com dois cliques na aba tem prioridade. Nome comprido rola como letreiro na aba ativa e na que está sob o mouse.
 - **Status do Claude em cada aba.** *trabalhando* (azul), *esperando você* (âmbar) ou *terminou* (verde). Quando uma sessão para e você está em outra aba ou em outro app, chega uma notificação, e o ícone no Dock mostra quantas estão esperando você.
+- **Paleta de comandos** (<kbd>⌘K</kbd>). Digite parte do nome de uma aba, de um grupo ou de uma ação e pule direto para ela. A busca ignora acentos.
+- **Próxima sessão esperando você** (<kbd>⌘J</kbd>). Pula para a próxima aba em que o Claude está esperando você; sem nenhuma, para a próxima que terminou.
+- **Retomar conversas antigas** (<kbd>⌘⇧T</kbd>). Lista as conversas do Claude na pasta da aba (nome do `/rename` ou título gerado, branch e quando foi) e reabre com `claude --resume` numa aba nova. A que já está aberta numa aba só é ativada.
+- **Modelo, effort, contexto e cotas.** Cada aba do Claude mostra o modelo, o effort, o contexto usado e a duração da sessão. As cotas de 5 horas e 7 dias da conta ficam no rodapé da barra lateral. Na barra lateral, a aba mostra também há quanto tempo o Claude está trabalhando, esperando você ou quanto durou a última rodada.
+- **Tela dividida** (<kbd>⌘D</kbd>). Duas abas lado a lado; clicar num lado o torna o ativo. Arrastar uma aba da barra lateral para o terminal também abre as duas lado a lado.
+- **Arrastar para reordenar** abas dentro de um grupo e os próprios grupos.
+- **Temas** escuro, claro ou o do sistema.
 - **Caminho clicável.** Um clique em `src/app.ts:42` abre o arquivo no editor embutido (Monaco, o mesmo do VS Code) já na linha certa. Funciona também com o Claude Code em tela cheia, que captura o mouse: o clique num link é do Baton, e os outros cliques continuam indo para o Claude. Se o Claude mudar o arquivo enquanto ele está aberto, o editor recarrega sozinho. Links `https://` abrem no navegador, inclusive os que o próprio Claude Code imprime.
 - **Janela transparente e desfocada.** Dá para ajustar a opacidade do fundo e ligar o desfoque do que está atrás da janela. O texto continua nítido.
 - **Arrastar arquivos** do Finder para o terminal cola os caminhos, o que é útil para mandar arquivos ao Claude.
@@ -45,16 +52,20 @@ npm run dist:linux   # AppImage e .deb
 
 ## Ligar o status do Claude
 
-Abra **Configurações** (<kbd>⌘</kbd> <kbd>,</kbd>) e, em **Claude Code**, clique em **Ativar integração**. Isso adiciona hooks em `~/.claude/settings.json`; antes, o arquivo original é copiado para `settings.json.baton-backup`. Os hooks de outras ferramentas continuam lá.
+Abra **Configurações** (<kbd>⌘</kbd> <kbd>,</kbd>) e, em **Claude Code**, clique em **Ativar integração** (ou **Atualizar integração**, se você ativou numa versão anterior). Isso adiciona hooks em `~/.claude/settings.json` e passa a sua barra de status por `~/.claude/baton/statusline.sh`, que manda uma cópia do JSON dela para a aba e roda a sua barra original sem mudança. Antes, o arquivo é copiado para `settings.json.baton-backup`. Os hooks de outras ferramentas continuam lá.
 
 Como funciona: cada aba recebe `BATON_TAB_ID`, `BATON_PORT` e `BATON_TOKEN` no ambiente. Os hooks mandam o evento do Claude (`UserPromptSubmit`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`, `SessionEnd`) para um servidor HTTP do Baton que só escuta em `127.0.0.1`. Fora do Baton essas variáveis não existem, e o hook sai sem fazer nada.
 
-Para desfazer, clique em **Remover integração**.
+Para desfazer, clique em **Remover integração**: os hooks saem e a sua barra de status volta a ser a original.
 
 ## Atalhos
 
 | Ação | macOS | Linux |
 |---|---|---|
+| Paleta de comandos | <kbd>⌘K</kbd> | <kbd>Ctrl+Shift+P</kbd> |
+| Próxima sessão esperando você | <kbd>⌘J</kbd> | <kbd>Ctrl+Shift+J</kbd> |
+| Retomar conversa do Claude | <kbd>⌘⇧T</kbd> | <kbd>Ctrl+Shift+Alt+T</kbd> |
+| Dividir ou juntar a tela | <kbd>⌘D</kbd> | <kbd>Ctrl+Shift+D</kbd> |
 | Nova aba | <kbd>⌘T</kbd> | <kbd>Ctrl+Shift+T</kbd> |
 | Fechar aba | <kbd>⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |
 | Ir para a aba 1–9 | <kbd>⌘1</kbd>–<kbd>⌘9</kbd> | <kbd>Alt+1</kbd>–<kbd>Alt+9</kbd> |
@@ -65,7 +76,7 @@ Para desfazer, clique em **Remover integração**.
 | Salvar no editor | <kbd>⌘S</kbd> | <kbd>Ctrl+S</kbd> |
 | Fechar o arquivo do editor (com o foco nele) | <kbd>⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |
 | Fechar aba ou arquivo | clique com o botão do meio | clique com o botão do meio |
-| Limpar terminal | <kbd>⌘K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
+| Limpar terminal | <kbd>⌘⇧K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
 | Tamanho da fonte | <kbd>⌘=</kbd> / <kbd>⌘-</kbd> / <kbd>⌘0</kbd> | <kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd> |
 | Configurações | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
 
@@ -93,7 +104,5 @@ As configurações e as abas ficam em `~/Library/Application Support/Baton/` (ma
 ## Próximos passos
 
 - [ ] Testar e ajustar no Ubuntu
-- [ ] Dividir a tela em dois terminais
 - [ ] Painel com o diff do que o Claude mudou
 - [ ] Restaurar o conteúdo das abas, não só as pastas
-- [ ] Temas

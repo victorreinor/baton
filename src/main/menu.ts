@@ -38,6 +38,7 @@ export function buildMenu(win: BrowserWindow): void {
       label: 'Arquivo',
       submenu: [
         { label: 'Nova aba', accelerator: key('Cmd+T', 'Ctrl+Shift+T'), click: send('new-tab') },
+        { label: 'Retomar sessão do Claude…', accelerator: key('Cmd+Shift+T', 'Ctrl+Shift+Alt+T'), click: send('resume') },
         { label: 'Abrir pasta…', accelerator: key('Cmd+Shift+O', 'Ctrl+Shift+O'), click: send('new-project') },
         { type: 'separator' },
         { label: 'Renomear aba', accelerator: key('Cmd+Shift+R', 'Ctrl+Shift+R'), click: send('rename-tab') },
@@ -62,12 +63,15 @@ export function buildMenu(win: BrowserWindow): void {
         { role: 'paste', label: 'Colar', accelerator: key('Cmd+V', 'Ctrl+Shift+V') },
         { role: 'selectAll', label: 'Selecionar tudo' },
         { type: 'separator' },
-        { label: 'Limpar terminal', accelerator: key('Cmd+K', 'Ctrl+Shift+K'), click: send('clear') }
+        { label: 'Limpar terminal', accelerator: key('Cmd+Shift+K', 'Ctrl+Shift+K'), click: send('clear') }
       ]
     },
     {
       label: 'Visualizar',
       submenu: [
+        { label: 'Paleta de comandos…', accelerator: key('Cmd+K', 'Ctrl+Shift+P'), click: send('palette') },
+        { label: 'Dividir tela', accelerator: key('Cmd+D', 'Ctrl+Shift+D'), click: send('split') },
+        { type: 'separator' },
         { label: 'Mostrar ou esconder o editor', accelerator: key('Cmd+E', 'Ctrl+Shift+E'), click: send('toggle-editor') },
         { type: 'separator' },
         { label: 'Aumentar fonte', accelerator: 'CmdOrCtrl+=', click: send('font-bigger') },
@@ -81,6 +85,8 @@ export function buildMenu(win: BrowserWindow): void {
     {
       label: 'Abas',
       submenu: [
+        { label: 'Próxima sessão esperando você', accelerator: key('Cmd+J', 'Ctrl+Shift+J'), click: send('next-waiting') },
+        { type: 'separator' },
         { label: 'Próxima aba', accelerator: key('Cmd+Shift+]', 'Ctrl+PageDown'), click: send('next-tab') },
         { label: 'Aba anterior', accelerator: key('Cmd+Shift+[', 'Ctrl+PageUp'), click: send('prev-tab') },
         { label: 'Próxima aba', accelerator: 'Ctrl+Tab', click: send('next-tab'), visible: false },

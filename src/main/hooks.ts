@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { ClaudeStatus } from '@shared/types'
+import type { ClaudeInfo, ClaudeStatus, IntegrationState } from '@shared/types'
 
 /**
  * Integração com o Claude Code por hooks.
@@ -30,8 +30,33 @@ const EVENTS: { event: string; matcher?: string }[] = [
 
 const SETTINGS_FILE = join(homedir(), '.claude', 'settings.json')
 
+/**
+ * A barra de status do Claude recebe o modelo, o effort, o contexto e as cotas. O Baton troca o
+ * comando dela por este script, que manda uma cópia do JSON para a aba e roda a barra original.
+ */
+const BATON_DIR = join(homedir(), '.claude', 'baton')
+const WRAPPER = join(BATON_DIR, 'statusline.sh')
+const WRAPPER_CMD = '~/.claude/baton/statusline.sh'
+const ORIGINAL = join(BATON_DIR, 'statusline-original')
+const WRAPPER_SRC = `#!/bin/sh
+# Instalado pelo Baton. Repassa o JSON da barra de status para a aba do Baton e roda a barra original
+# (o comando guardado em statusline-original). Fora do Baton, só roda a original.
+input=$(cat)
+if [ -n "$BATON_TAB_ID" ]; then
+  printf '%s' "$input" | curl -s -m 1 -X POST -H 'Content-Type: application/json' --data-binary @- \
+    "http://127.0.0.1:$BATON_PORT/statusline?tab=$BATON_TAB_ID&token=$BATON_TOKEN" >/dev/null 2>&1 &
+fi
+orig="$HOME/.claude/baton/statusline-original"
+if [ -s "$orig" ]; then
+  printf '%s' "$input" | sh -c "$(cat "$orig")"
+fi
+`
+
 type HookEntry = { matcher?: string; hooks?: { type: string; command?: string }[] }
-type ClaudeSettings = { hooks?: Record<string, HookEntry[]> } & Record<string, unknown>
+type StatusLine = { type?: string; command?: string } & Record<string, unknown>
+type ClaudeSettings = { hooks?: Record<string, HookEntry[]>; statusLine?: StatusLine } & Record<string, unknown>
+
+const statusLineIsOurs = (s: ClaudeSettings) => !!s.statusLine?.command?.includes('baton/statusline.sh')
 
 function readSettings(): ClaudeSettings {
   if (!existsSync(SETTINGS_FILE)) return {}
@@ -42,12 +67,17 @@ function isOurs(entry: HookEntry): boolean {
   return !!entry.hooks?.some((h) => h.command?.includes(MARKER))
 }
 
-export function hooksInstalled(): boolean {
+export function integrationState(): IntegrationState {
   try {
-    const hooks = readSettings().hooks ?? {}
-    return EVENTS.every(({ event }) => hooks[event]?.some(isOurs))
+    const settings = readSettings()
+    const hooks = settings.hooks ?? {}
+    const all = EVENTS.every(({ event }) => hooks[event]?.some(isOurs))
+    const some = EVENTS.some(({ event }) => hooks[event]?.some(isOurs))
+    const line = statusLineIsOurs(settings) && existsSync(WRAPPER)
+    if (all && line) return 'on'
+    return some || line ? 'partial' : 'off'
   } catch {
-    return false
+    return 'off'
   }
 }
 
@@ -78,13 +108,51 @@ export function installHooks(): void {
     if (matcher) entry.matcher = matcher
     hooks[event] = [...(hooks[event] ?? []), entry]
   }
+
+  mkdirSync(BATON_DIR, { recursive: true })
+  writeFileSync(WRAPPER, WRAPPER_SRC)
+  chmodSync(WRAPPER, 0o755)
+  if (!statusLineIsOurs(settings)) {
+    // Guarda a barra que o usuário já tinha, para o script rodar e para desinstalar depois.
+    const original = settings.statusLine?.command
+    if (original) writeFileSync(ORIGINAL, original)
+    else rmSync(ORIGINAL, { force: true })
+    settings.statusLine = { ...(settings.statusLine ?? {}), type: 'command', command: WRAPPER_CMD }
+  }
   writeSettings({ ...settings, hooks })
 }
 
 export function uninstallHooks(): void {
   const settings = withoutOurs(readSettings())
   if (settings.hooks && !Object.keys(settings.hooks).length) delete settings.hooks
+  if (statusLineIsOurs(settings)) {
+    const original = existsSync(ORIGINAL) ? readFileSync(ORIGINAL, 'utf8').trim() : ''
+    if (original) settings.statusLine = { ...settings.statusLine, command: original }
+    else delete settings.statusLine
+  }
   writeSettings(settings)
+  rmSync(BATON_DIR, { recursive: true, force: true })
+}
+
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+
+/** Tira do JSON da barra de status (ou de um hook) só o que a aba mostra. */
+export function infoFrom(p: Record<string, any>): ClaudeInfo {
+  const ctx = p.context_window ?? {}
+  const usage = ctx.current_usage ?? {}
+  const tokens =
+    num(ctx.total_input_tokens) ??
+    ((num(usage.input_tokens) ?? 0) + (num(usage.cache_creation_input_tokens) ?? 0) + (num(usage.cache_read_input_tokens) ?? 0) || undefined)
+  return {
+    sessionId: typeof p.session_id === 'string' ? p.session_id : undefined,
+    model: p.model?.display_name ?? p.model?.id,
+    effort: p.effort?.level,
+    ctxPct: num(ctx.used_percentage),
+    ctxTokens: tokens,
+    fiveH: num(p.rate_limits?.five_hour?.used_percentage),
+    sevenD: num(p.rate_limits?.seven_day?.used_percentage),
+    durationMs: num(p.cost?.total_duration_ms)
+  }
 }
 
 export interface HookServer {
@@ -118,13 +186,17 @@ function statusFor(payload: Record<string, unknown>, previous: ClaudeStatus | un
   }
 }
 
-export function startHookServer(onStatus: (tabId: string, status: ClaudeStatus | null) => void): Promise<HookServer> {
+export function startHookServer(
+  onStatus: (tabId: string, status: ClaudeStatus | null) => void,
+  onInfo: (tabId: string, info: ClaudeInfo) => void
+): Promise<HookServer> {
   const token = randomBytes(16).toString('hex')
   const last = new Map<string, ClaudeStatus>()
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    if (req.method !== 'POST' || url.pathname !== '/hook' || url.searchParams.get('token') !== token) {
+    const route = url.pathname
+    if (req.method !== 'POST' || (route !== '/hook' && route !== '/statusline') || url.searchParams.get('token') !== token) {
       res.writeHead(404).end()
       return
     }
@@ -141,6 +213,8 @@ export function startHookServer(onStatus: (tabId: string, status: ClaudeStatus |
       } catch {
         return
       }
+      if (route === '/statusline') return onInfo(tab, infoFrom(payload))
+      if (typeof payload.session_id === 'string') onInfo(tab, { sessionId: payload.session_id })
       const status = statusFor(payload, last.get(tab))
       if (status === undefined) return
       if (status === null) last.delete(tab)

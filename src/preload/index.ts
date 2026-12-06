@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
+  ClaudeInfo,
+  ClaudeSession,
   ClaudeStatus,
+  IntegrationState,
   ConfirmRequest,
   ContextMenuItem,
   GitInfo,
@@ -60,9 +63,11 @@ const api = {
 
   onMenu: (cb: (cmd: MenuCommand) => void): Off => on('menu', cb),
   onClaudeStatus: (cb: (tab: string, status: ClaudeStatus | null) => void): Off => on('claude:status', cb),
-  hooksInstalled: (): Promise<boolean> => ipcRenderer.invoke('claude:hooks-installed'),
-  installHooks: (): Promise<boolean> => ipcRenderer.invoke('claude:install-hooks'),
-  uninstallHooks: (): Promise<boolean> => ipcRenderer.invoke('claude:uninstall-hooks')
+  onClaudeInfo: (cb: (tab: string, info: ClaudeInfo) => void): Off => on('claude:info', cb),
+  claudeSessions: (dirs: string[]): Promise<ClaudeSession[]> => ipcRenderer.invoke('claude:sessions', dirs),
+  hooksInstalled: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:hooks-installed'),
+  installHooks: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:install-hooks'),
+  uninstallHooks: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:uninstall-hooks')
 }
 
 export type BatonApi = typeof api

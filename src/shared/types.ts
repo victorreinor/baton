@@ -1,6 +1,9 @@
+export type ThemeName = 'dark' | 'light' | 'system'
+
 export type BlurMaterial = 'under-window' | 'sidebar' | 'hud' | 'fullscreen-ui' | 'window' | 'content'
 
 export interface Settings {
+  theme: ThemeName
   /** Opacidade do fundo da janela, de 0.3 a 1. O texto fica sempre opaco. */
   opacity: number
   /** Desfoque do que está atrás da janela (macOS). */
@@ -21,6 +24,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  theme: 'dark',
   opacity: 0.9,
   blur: true,
   blurMaterial: 'under-window',
@@ -65,7 +69,33 @@ export interface Workspace {
   tabs: TabInfo[]
   activeTabId?: string
   editorWidth?: number
+  /** Duas abas lado a lado: a da esquerda e a da direita. */
+  split?: { a: string; b: string }
 }
+
+/** O que a barra de status do Claude Code sabe da sessão de uma aba. */
+export interface ClaudeInfo {
+  sessionId?: string
+  model?: string
+  effort?: string
+  ctxPct?: number
+  ctxTokens?: number
+  fiveH?: number
+  sevenD?: number
+  durationMs?: number
+  at?: number
+}
+
+/** Uma conversa antiga do Claude Code, para retomar. */
+export interface ClaudeSession {
+  id: string
+  title: string
+  cwd: string
+  branch?: string
+  mtime: number
+}
+
+export type IntegrationState = 'on' | 'off' | 'partial'
 
 export type ClaudeStatus = 'working' | 'waiting' | 'done'
 
@@ -112,4 +142,8 @@ export type MenuCommand =
   | 'font-bigger'
   | 'font-smaller'
   | 'font-reset'
+  | 'palette'
+  | 'next-waiting'
+  | 'split'
+  | 'resume'
   | `tab-${number}`

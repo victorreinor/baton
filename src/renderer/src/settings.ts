@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type BlurMaterial, type PlatformInfo, type Settings } from '@shared/types'
+import { DEFAULT_SETTINGS, type BlurMaterial, type IntegrationState, type PlatformInfo, type Settings, type ThemeName } from '@shared/types'
 import { h, icon } from './dom'
 
 const MATERIALS: { id: BlurMaterial; label: string }[] = [
@@ -86,15 +86,20 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
   // ----- Claude Code -----
   const hookStatus = h('div', { class: 'status-line off' }, 'Verificando…')
   const hookButton = h('button', { class: 'btn secondary' }, '…')
-  const refreshHooks = async (installed?: boolean) => {
-    const on = installed ?? (await window.baton.hooksInstalled())
-    hookStatus.className = `status-line ${on ? 'ok' : 'off'}`
-    hookStatus.replaceChildren(on ? icon('check', 14) : h('span', { class: 'dot' }), on ? 'Integração ativa' : 'Integração desligada')
-    hookButton.textContent = on ? 'Remover integração' : 'Ativar integração'
+  const STATE_TEXT: Record<IntegrationState, string> = {
+    on: 'Integração ativa',
+    off: 'Integração desligada',
+    partial: 'Integração desatualizada'
+  }
+  const refreshHooks = async (known?: IntegrationState) => {
+    const state = known ?? (await window.baton.hooksInstalled())
+    hookStatus.className = `status-line ${state === 'on' ? 'ok' : 'off'}`
+    hookStatus.replaceChildren(state === 'on' ? icon('check', 14) : h('span', { class: 'dot' }), STATE_TEXT[state])
+    hookButton.textContent = state === 'on' ? 'Remover integração' : state === 'partial' ? 'Atualizar integração' : 'Ativar integração'
     hookButton.onclick = async () => {
       hookButton.disabled = true
       try {
-        await refreshHooks(on ? await window.baton.uninstallHooks() : await window.baton.installHooks())
+        await refreshHooks(state === 'on' ? await window.baton.uninstallHooks() : await window.baton.installHooks())
       } finally {
         hookButton.disabled = false
       }
@@ -103,6 +108,10 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
   void refreshHooks()
 
   const shortcuts: [string, string][] = [
+    ['Paleta de comandos', isMac ? '⌘K' : 'Ctrl+Shift+P'],
+    ['Próxima sessão esperando você', isMac ? '⌘J' : 'Ctrl+Shift+J'],
+    ['Retomar sessão do Claude', isMac ? '⌘⇧T' : 'Ctrl+Shift+Alt+T'],
+    ['Dividir tela', isMac ? '⌘D' : 'Ctrl+Shift+D'],
     ['Nova aba', isMac ? '⌘T' : 'Ctrl+Shift+T'],
     ['Fechar aba', isMac ? '⌘W' : 'Ctrl+Shift+W'],
     ['Ir para a aba 1–9', isMac ? '⌘1–9' : 'Alt+1–9'],
@@ -111,7 +120,8 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     ['Abrir pasta numa aba nova', isMac ? '⌘⇧O' : 'Ctrl+Shift+O'],
     ['Mostrar ou esconder o editor', isMac ? '⌘E' : 'Ctrl+Shift+E'],
     ['Abrir caminho ou link', 'clique'],
-    ['Limpar terminal', isMac ? '⌘K' : 'Ctrl+Shift+K'],
+    ['Limpar terminal', isMac ? '⌘⇧K' : 'Ctrl+Shift+K'],
+    ['Mudar a ordem das abas', 'arrastar'],
     ['Configurações', isMac ? '⌘,' : 'Ctrl+,']
   ]
 
@@ -123,6 +133,24 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
       { class: 'settings-head' },
       h('h2', { id: 'settings-title' }, 'Configurações'),
       h('button', { class: 'ib', 'aria-label': 'Fechar configurações', onclick: closeSettings }, icon('close', 16))
+    ),
+
+    h('h3', {}, 'Aparência'),
+    row(
+      'set-theme',
+      'Tema',
+      'Sistema acompanha o modo claro ou escuro do macOS.',
+      h(
+        'select',
+        {
+          id: 'set-theme',
+          class: 'field',
+          onchange: (e: Event) => opts.update({ theme: (e.target as HTMLSelectElement).value as ThemeName })
+        },
+        h('option', { value: 'dark', selected: s.theme === 'dark' }, 'Escuro'),
+        h('option', { value: 'light', selected: s.theme === 'light' }, 'Claro'),
+        h('option', { value: 'system', selected: s.theme === 'system' }, 'Sistema')
+      )
     ),
 
     h('h3', {}, 'Janela'),
@@ -242,11 +270,11 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
       h(
         'div',
         { class: 'row-text' },
-        h('span', { class: 'label' }, 'Status das sessões nas abas'),
+        h('span', { class: 'label' }, 'Status, modelo, contexto e cotas nas abas'),
         h(
           'small',
           {},
-          'Adiciona hooks em ~/.claude/settings.json para cada aba mostrar se o Claude está trabalhando, esperando você ou terminou. Fora do Baton os hooks não fazem nada. Antes de alterar, o arquivo é copiado para settings.json.baton-backup.'
+          'Adiciona hooks em ~/.claude/settings.json para cada aba mostrar se o Claude está trabalhando, esperando você ou terminou, e passa a sua barra de status por um script do Baton (~/.claude/baton/statusline.sh) que copia o modelo, o effort, o contexto e as cotas para a aba. A sua barra continua igual no terminal. Fora do Baton nada muda. Antes de alterar, o arquivo é copiado para settings.json.baton-backup.'
         )
       ),
       h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px' }, hookStatus, hookButton)

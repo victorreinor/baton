@@ -1,9 +1,10 @@
 import './styles.css'
-import type { ClaudeStatus, GitInfo, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
+import type { ClaudeInfo, ClaudeStatus, GitInfo, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
 import { h, icon } from './dom'
 import { EditorPane, loadMonaco } from './editor'
 import { closeSettings, isSettingsOpen, openSettings } from './settings'
-import { TerminalView } from './terminal'
+import { closePalette, openPalette, paletteOpen, type PaletteItem } from './palette'
+import { isLightTheme, TerminalView } from './terminal'
 
 const api = window.baton
 
@@ -15,6 +16,12 @@ interface Runtime {
   cwd?: string
   cwdAt?: number
   branch?: string | null
+  /** Modelo, effort, contexto e cotas, vindos da barra de status do Claude. */
+  info?: ClaudeInfo
+  /** Começo e fim da última rodada do Claude (do prompt até o Stop). */
+  turnStart?: number
+  turnEnd?: number
+  waitingSince?: number
 }
 
 const STATUS_TEXT: Record<ClaudeStatus, string> = {
@@ -32,6 +39,10 @@ const projectBranch = new Map<string, string | null>()
 let filter = ''
 let renaming: { kind: 'tab' | 'project'; id: string } | null = null
 let renderQueued = false
+let dragging: { kind: 'tab' | 'group'; id: string } | null = null
+let pendingSidebar = false
+/** Cotas da conta (são as mesmas em todas as abas): a última que chegou. */
+let quota: { fiveH?: number; sevenD?: number } = {}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const sidebarEl = $('sidebar')
@@ -39,6 +50,7 @@ const headerEl = $('header')
 const terminalsEl = $('terminals')
 const tooltipEl = $('tooltip')
 const projectsEl = h('div', { class: 'projects' })
+const quotaEl = h('div', { class: 'quota', title: 'Cotas da sua conta Claude: janela de 5 horas e de 7 dias' })
 let editor: EditorPane
 
 const uid = () => crypto.randomUUID().slice(0, 8)
@@ -99,6 +111,14 @@ function viewFor(t: TabInfo): TerminalView {
       if (title === r.title) return
       r.title = title
       queueRender()
+    },
+    onFocus: () => {
+      // Na tela dividida, clicar num dos lados torna aquela aba a ativa.
+      if (validSplit() && ws.activeTabId !== t.id) {
+        ws.activeTabId = t.id
+        save()
+        render()
+      }
     }
   })
   v.attach(terminalsEl)
@@ -106,12 +126,45 @@ function viewFor(t: TabInfo): TerminalView {
   return v
 }
 
+/** A divisão só vale se as duas abas ainda existem. */
+function validSplit(): { a: string; b: string } | undefined {
+  const s = ws.split
+  if (s && s.a !== s.b && tabById(s.a) && tabById(s.b)) return s
+  ws.split = undefined
+  return undefined
+}
+
+/** Mostra a aba ativa sozinha, ou as duas abas da divisão lado a lado. */
+function layout(focus = true): void {
+  const split = validSplit()
+  if (split) {
+    viewFor(tabById(split.a)!)
+    viewFor(tabById(split.b)!)
+  }
+  for (const [vid, v] of views) {
+    if (split && (vid === split.a || vid === split.b)) {
+      v.setSlot(vid === split.a ? 'left' : 'right')
+      v.show(focus && vid === ws.activeTabId)
+    } else if (!split && vid === ws.activeTabId) {
+      v.setSlot('full')
+      v.show(focus)
+    } else v.hide()
+  }
+  terminalsEl.classList.toggle('is-split', !!split)
+}
+
 function activate(id: string): void {
   const t = tabById(id)
   if (!t) return
+  // Com a tela dividida, a aba escolhida entra no lado que estava em foco.
+  const split = validSplit()
+  if (split && id !== split.a && id !== split.b) {
+    if (ws.activeTabId === split.a) split.a = id
+    else split.b = id
+  }
   ws.activeTabId = id
-  for (const [vid, v] of views) if (vid !== id) v.hide()
-  viewFor(t).show()
+  viewFor(t)
+  layout()
   save()
   render()
   // Logo depois de criado, o shell ainda não entrou na pasta dele: espera um pouco para ler.
@@ -122,7 +175,7 @@ function activate(id: string): void {
  * Abre uma aba numa pasta. Sem pasta: a do + do grupo, senão a pasta atual da aba ativa
  * (como no iTerm), senão a pasta pessoal. O grupo é o repositório git dessa pasta.
  */
-async function newTab(opts: { cwd?: string; projectId?: string } = {}): Promise<void> {
+async function newTab(opts: { cwd?: string; projectId?: string; command?: string; activate?: boolean } = {}): Promise<TabInfo> {
   const active = activeTab()
   const cwd =
     opts.cwd ??
@@ -132,12 +185,44 @@ async function newTab(opts: { cwd?: string; projectId?: string } = {}): Promise<
   const t: TabInfo = { id: uid(), projectId: '', cwd }
   await placeTab(t, cwd)
   ws.tabs.push(t)
-  activate(t.id)
+  if (opts.command) viewFor(t).queueInput(opts.command + '\r')
+  if (opts.activate !== false) activate(t.id)
+  return t
+}
+
+/** ⌘D: divide a tela com uma aba nova na mesma pasta; de novo, volta a uma aba só. */
+async function toggleSplit(): Promise<void> {
+  if (validSplit()) {
+    ws.split = undefined
+    layout()
+    save()
+    render()
+    return
+  }
+  const cur = activeTab()
+  if (!cur) return
+  const other = await newTab({ cwd: rt.get(cur.id)?.cwd ?? cur.cwd, activate: false })
+  splitWith(cur.id, other.id)
+}
+
+function splitWith(left: string, right: string): void {
+  if (left === right) return
+  ws.split = { a: left, b: right }
+  ws.activeTabId = right
+  layout()
+  save()
+  render()
 }
 
 function removeTab(id: string): void {
   const order = orderedTabs()
   const idx = order.findIndex((t) => t.id === id)
+  // Fechou um dos lados: o outro lado fica sozinho e ativo.
+  const split = validSplit()
+  if (split && (split.a === id || split.b === id)) {
+    ws.split = undefined
+    if (ws.activeTabId === id) ws.activeTabId = split.a === id ? split.b : split.a
+  }
   views.get(id)?.dispose()
   views.delete(id)
   rt.delete(id)
@@ -148,6 +233,7 @@ function removeTab(id: string): void {
     ws.activeTabId = next?.id
     if (next) return activate(next.id)
   }
+  layout()
   save()
   render()
   updateBadge()
@@ -287,6 +373,13 @@ function setStatus(id: string, status: ClaudeStatus | null): void {
   const before = r.status
   if (status) r.status = status
   else delete r.status
+  const now = Date.now()
+  if (status === 'working' && before !== 'working' && before !== 'waiting') {
+    r.turnStart = now
+    r.turnEnd = undefined
+  }
+  if (status === 'waiting' && before !== 'waiting') r.waitingSince = now
+  if (status === 'done' && before !== 'done') r.turnEnd = now
   if (status && status !== before && (status === 'waiting' || status === 'done')) notify(t, status)
   queueRender()
   updateBadge()
@@ -303,6 +396,173 @@ function notify(t: TabInfo, status: ClaudeStatus): void {
     api.focusWindow()
     activate(t.id)
   }
+}
+
+function setInfo(id: string, info: ClaudeInfo): void {
+  if (!tabById(id)) return
+  const r = runtime(id)
+  const defined = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) as ClaudeInfo
+  r.info = { ...r.info, ...defined, at: Date.now() }
+  if (info.fiveH !== undefined || info.sevenD !== undefined) quota = { fiveH: info.fiveH ?? quota.fiveH, sevenD: info.sevenD ?? quota.sevenD }
+  queueRender()
+}
+
+/** 75 s → "1m 15s"; 2 h → "2h 0m". */
+function duration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ${s % 60}s`
+  return `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+function ago(ms: number): string {
+  const min = Math.round((Date.now() - ms) / 60000)
+  if (min < 1) return 'agora'
+  if (min < 60) return `há ${min} min`
+  const hrs = Math.round(min / 60)
+  if (hrs < 24) return `há ${hrs} h`
+  const days = Math.round(hrs / 24)
+  return days === 1 ? 'ontem' : days < 30 ? `há ${days} dias` : new Date(ms).toLocaleDateString('pt-BR')
+}
+
+/** "trabalhando · 1m 12s · 6%": o status com há quanto tempo e o contexto usado. */
+function statusText(id: string): string {
+  const r = rt.get(id)
+  if (!r?.status) return ''
+  const now = Date.now()
+  const parts = [STATUS_TEXT[r.status]]
+  if (r.status === 'working' && r.turnStart) parts.push(duration(now - r.turnStart))
+  if (r.status === 'waiting' && r.waitingSince) parts.push(duration(now - r.waitingSince))
+  if (r.status === 'done' && r.turnStart && r.turnEnd) parts.push(duration(r.turnEnd - r.turnStart))
+  if (r.info?.ctxPct !== undefined) parts.push(`${Math.round(r.info.ctxPct)}% ctx`)
+  return parts.join(' · ')
+}
+
+/** Atualiza só os textos dos cronômetros, sem redesenhar a barra lateral. */
+function tickTimers(): void {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-status-of]')) {
+    const text = statusText(el.dataset.statusOf!)
+    if (text && el.textContent !== text) el.textContent = text
+  }
+}
+
+/** ⌘J: a próxima aba esperando você (depois da atual, dando a volta); sem nenhuma, a próxima que terminou. */
+function nextWaiting(): void {
+  const order = orderedTabs()
+  const idx = order.findIndex((t) => t.id === ws.activeTabId)
+  const rotated = [...order.slice(idx + 1), ...order.slice(0, idx + 1)]
+  const pick =
+    rotated.find((t) => rt.get(t.id)?.status === 'waiting') ??
+    rotated.find((t) => rt.get(t.id)?.status === 'done' && t.id !== ws.activeTabId)
+  if (pick) activate(pick.id)
+  else toast('Nenhuma sessão esperando você')
+}
+
+let toastTimer = 0
+function toast(text: string): void {
+  const el = $('toast')
+  el.textContent = text
+  el.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => (el.hidden = true), 1800)
+}
+
+// ---------- paleta de comandos ----------
+
+const paletteRoot = () => $('settings-root')
+
+function openMainPalette(): void {
+  const mac = isMac()
+  const k = (macKey: string, linuxKey: string) => (mac ? macKey : linuxKey)
+  const items: PaletteItem[] = []
+
+  for (const t of orderedTabs()) {
+    const p = projectOf(t)
+    const r = rt.get(t.id)
+    items.push({
+      id: `tab:${t.id}`,
+      section: 'Abas',
+      title: tabLabel(t),
+      subtitle: [p?.name, statusText(t.id) || (r?.cwd ? tilde(r.cwd) : undefined)].filter(Boolean).join(' · '),
+      icon: isClaude(t.id) ? 'claude' : 'shell',
+      hint: t.id === ws.activeTabId ? 'atual' : undefined,
+      run: () => activate(t.id)
+    })
+  }
+
+  const split = !!validSplit()
+  const actions: [string, PaletteItem['icon'], string | undefined, () => void, string?][] = [
+    ['Nova aba', 'plus', k('⌘T', 'Ctrl+Shift+T'), () => void newTab()],
+    ['Nova sessão do Claude', 'claude', undefined, () => void newTab({ command: 'claude' }), 'claude code iniciar'],
+    ['Retomar sessão do Claude…', 'history', k('⌘⇧T', 'Ctrl+Shift+Alt+T'), () => openResume(), 'resume conversa antiga'],
+    ['Ir para a próxima sessão esperando você', 'jump', k('⌘J', 'Ctrl+Shift+J'), nextWaiting],
+    [split ? 'Juntar a tela (uma aba só)' : 'Dividir tela', 'split', k('⌘D', 'Ctrl+Shift+D'), () => void toggleSplit()],
+    [editor.visible ? 'Esconder o editor' : 'Mostrar o editor', 'editor', k('⌘E', 'Ctrl+Shift+E'), () => editor.toggle()],
+    ['Abrir pasta numa aba nova…', 'folder', k('⌘⇧O', 'Ctrl+Shift+O'), () => void openFolder()],
+    ['Renomear aba', 'command', k('⌘⇧R', 'Ctrl+Shift+R'), () => ws.activeTabId && startRename('tab', ws.activeTabId)],
+    ['Limpar terminal', 'command', k('⌘⇧K', 'Ctrl+Shift+K'), () => activeView()?.clear()],
+    ['Tema escuro', 'theme', undefined, () => updateSettings({ theme: 'dark' }), 'aparência dark'],
+    ['Tema claro', 'theme', undefined, () => updateSettings({ theme: 'light' }), 'aparência light'],
+    ['Tema do sistema', 'theme', undefined, () => updateSettings({ theme: 'system' }), 'aparência automático'],
+    ['Configurações', 'gear', k('⌘,', 'Ctrl+,'), toggleSettings, 'preferências opacidade desfoque fonte'],
+    ['Fechar aba', 'close', k('⌘W', 'Ctrl+Shift+W'), () => ws.activeTabId && void requestCloseTab(ws.activeTabId)]
+  ]
+  for (const [title, ic, hint, run, keywords] of actions)
+    items.push({ id: `act:${title}`, section: 'Ações', title, icon: ic, hint, run, keywords })
+
+  for (const p of ws.projects) {
+    const first = ws.tabs.find((t) => t.projectId === p.id)
+    if (!first) continue
+    const branch = projectBranch.get(p.id)
+    items.push({
+      id: `group:${p.id}`,
+      section: 'Grupos',
+      title: p.name,
+      subtitle: [tilde(p.path), branch].filter(Boolean).join(' · '),
+      icon: 'folder',
+      run: () => activate(first.id)
+    })
+  }
+
+  openPalette(paletteRoot(), { placeholder: 'Buscar aba, grupo ou ação…', items, onClose: () => activeView()?.focus() })
+}
+
+/** Lista as conversas antigas do Claude na pasta da aba (ou do grupo) para reabrir com um clique. */
+function openResume(dirs?: string[], label?: string): void {
+  const t = activeTab()
+  const p = t ? projectOf(t) : undefined
+  const cwd = t ? (rt.get(t.id)?.cwd ?? t.cwd) : undefined
+  const where = label ?? p?.name ?? 'esta pasta'
+  const openBySession = new Map<string, string>()
+  for (const x of ws.tabs) {
+    const sid = rt.get(x.id)?.info?.sessionId
+    if (sid) openBySession.set(sid, x.id)
+  }
+  const items = api.claudeSessions(dirs ?? [p?.path ?? '', cwd ?? ''].filter(Boolean)).then((list) =>
+    list.map(
+      (s): PaletteItem => ({
+        id: `session:${s.id}`,
+        section: `Conversas em ${where}`,
+        title: s.title,
+        subtitle: [ago(s.mtime), s.branch, s.cwd !== p?.path ? tilde(s.cwd) : undefined].filter(Boolean).join(' · '),
+        icon: 'history',
+        hint: openBySession.has(s.id) ? 'aberta' : undefined,
+        keywords: s.id,
+        run: () => {
+          const open = openBySession.get(s.id)
+          if (open) activate(open)
+          else void newTab({ cwd: s.cwd, command: `claude --resume ${s.id}` })
+        }
+      })
+    )
+  )
+  openPalette(paletteRoot(), {
+    placeholder: `Retomar conversa do Claude em ${where}…`,
+    items,
+    empty: 'Nenhuma conversa do Claude nesta pasta ainda.',
+    onClose: () => activeView()?.focus()
+  })
 }
 
 function updateBadge(): void {
@@ -358,6 +618,7 @@ function buildSidebarFrame(): void {
       { class: 'sidebar-foot' },
       h('button', { class: 'ib', onclick: () => void openFolder() }, icon('folder', 15), 'Abrir pasta'),
       h('span', { class: 'grow' }),
+      quotaEl,
       h('button', { class: 'ib', 'aria-label': 'Configurações', title: 'Configurações', onclick: toggleSettings }, icon('gear', 16))
     )
   )
@@ -399,11 +660,17 @@ function startRename(kind: 'tab' | 'project', id: string): void {
 }
 
 function renderSidebar(force = false): void {
-  // Não redesenha no meio de uma renomeação, senão o campo perde o foco.
-  if (renaming && !force) return
+  // Não redesenha no meio de uma renomeação ou de um arraste, senão o campo perde o foco ou o arraste se perde.
+  if ((renaming || dragging) && !force) {
+    pendingSidebar = true
+    return
+  }
+  pendingSidebar = false
+  renderQuota()
   const order = orderedTabs()
   const keyOf = new Map(order.slice(0, 9).map((t, i) => [t.id, i + 1]))
-  const matches = (s: string) => !filter || s.toLowerCase().includes(filter)
+  const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const matches = (s: string) => !filter || fold(s).includes(fold(filter))
 
   const groups = ws.projects
     .map((p) => {
@@ -413,13 +680,20 @@ function renderSidebar(force = false): void {
       const branch = projectBranch.get(p.id)
       const isRenaming = renaming?.kind === 'project' && renaming.id === p.id
 
-      return h(
+      const section: HTMLElement = h(
         'section',
-        { class: `project${p.collapsed && !filter ? ' collapsed' : ''}`, 'aria-label': p.name },
+        {
+          class: `project${p.collapsed && !filter ? ' collapsed' : ''}`,
+          'aria-label': p.name,
+          ...dropTarget('group', p.id, () => section)
+        },
         h(
           'div',
           {
             class: 'project-head',
+            draggable: true,
+            ondragstart: (e: DragEvent) => startDrag(e, 'group', p.id),
+            ondragend: endDrag,
             oncontextmenu: (e: MouseEvent) => {
               e.preventDefault()
               void projectMenu(p)
@@ -455,6 +729,7 @@ function renderSidebar(force = false): void {
         ),
         h('div', { class: 'tabs' }, ...shown.map((t) => tabRow(t, keyOf.get(t.id))))
       )
+      return section
     })
     .filter(Boolean) as HTMLElement[]
 
@@ -491,16 +766,23 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
   const label = tabLabel(t)
   const isRenaming = renaming?.kind === 'tab' && renaming.id === t.id
 
+  const timer = h('span', { 'data-status-of': t.id }, statusText(t.id))
   let sub: HTMLElement
-  if (r?.status === 'working') sub = h('span', { class: 'tab-sub working' }, h('span', { class: 'spin', style: 'display:inline-flex' }, icon('spinner', 11)), STATUS_TEXT.working)
-  else if (r?.status === 'waiting') sub = h('span', { class: 'tab-sub waiting' }, h('span', { class: 'dot' }), STATUS_TEXT.waiting)
-  else if (r?.status === 'done') sub = h('span', { class: 'tab-sub done' }, icon('check', 11), STATUS_TEXT.done)
-  else sub = h('span', { class: 'tab-sub mono' }, r?.cwd ? tilde(r.cwd) : tilde(projectOf(t)?.path ?? ''))
+  if (r?.status === 'working') sub = h('span', { class: 'tab-sub working' }, h('span', { class: 'spin', style: 'display:inline-flex' }, icon('spinner', 11)), timer)
+  else if (r?.status === 'waiting') sub = h('span', { class: 'tab-sub waiting' }, h('span', { class: 'dot' }), timer)
+  else if (r?.status === 'done') sub = h('span', { class: 'tab-sub done' }, icon('check', 11), timer)
+  else sub = h('span', { class: 'tab-sub mono' }, r?.cwd ? tilde(r.cwd) : tilde(t.cwd ?? projectOf(t)?.path ?? ''))
 
-  return h(
+  const split = validSplit()
+  const inSplit = !!split && (split.a === t.id || split.b === t.id)
+  const row: HTMLElement = h(
     'div',
     {
-      class: `tab${active ? ' active' : ''}`,
+      class: `tab${active ? ' active' : ''}${inSplit && !active ? ' paired' : ''}`,
+      draggable: !isRenaming,
+      ondragstart: (e: DragEvent) => startDrag(e, 'tab', t.id),
+      ondragend: endDrag,
+      ...dropTarget('tab', t.id, () => row),
       onmousedown: (e: MouseEvent) => {
         if (e.button === 1) e.preventDefault()
       },
@@ -532,17 +814,104 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
           : h('span', { class: 'tab-name', title: label }, h('span', { class: 'marquee' }, label)),
         sub
       ),
+      inSplit ? h('span', { class: 'tab-split', title: 'Na tela dividida' }, icon('split', 12)) : null,
       key ? h('span', { class: 'tab-key mono' }, isMac() ? `⌘${key}` : `Alt+${key}`) : null
     ),
     h('button', { class: 'ib small tab-close', 'aria-label': `Fechar ${label}`, title: 'Fechar aba', onclick: () => void requestCloseTab(t.id) }, icon('close', 13))
   )
+  return row
+}
+
+// ---------- arrastar para mudar a ordem ----------
+
+function startDrag(e: DragEvent, kind: 'tab' | 'group', id: string): void {
+  e.stopPropagation()
+  dragging = { kind, id }
+  e.dataTransfer?.setData(`text/baton-${kind}`, id)
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+
+function endDrag(): void {
+  dragging = null
+  for (const el of document.querySelectorAll('.drop-before, .drop-after')) el.classList.remove('drop-before', 'drop-after')
+  if (pendingSidebar) renderSidebar()
+}
+
+/** Abas só trocam de lugar dentro do próprio grupo (o grupo é decidido pela pasta). */
+function dropTarget(kind: 'tab' | 'group', id: string, el: () => HTMLElement): Record<string, (e: DragEvent) => void> {
+  const accepts = () => {
+    if (!dragging || dragging.kind !== kind || dragging.id === id) return false
+    if (kind === 'tab') return tabById(dragging.id)?.projectId === tabById(id)?.projectId
+    return true
+  }
+  const after = (e: DragEvent) => {
+    const r = el().getBoundingClientRect()
+    return e.clientY > r.top + r.height / 2
+  }
+  return {
+    ondragover: (e) => {
+      if (!accepts()) return
+      e.preventDefault()
+      e.stopPropagation()
+      const a = after(e)
+      el().classList.toggle('drop-after', a)
+      el().classList.toggle('drop-before', !a)
+    },
+    ondragleave: () => el().classList.remove('drop-before', 'drop-after'),
+    ondrop: (e) => {
+      if (!accepts() || !dragging) return
+      e.preventDefault()
+      e.stopPropagation()
+      const list: { id: string }[] = kind === 'tab' ? ws.tabs : ws.projects
+      const from = list.findIndex((x) => x.id === dragging!.id)
+      const [moved] = list.splice(from, 1)
+      const to = list.findIndex((x) => x.id === id) + (after(e) ? 1 : 0)
+      list.splice(to, 0, moved)
+      dragging = null
+      save()
+      endDrag()
+      render()
+    }
+  }
+}
+
+function renderQuota(): void {
+  const parts: HTMLElement[] = []
+  const meter = (label: string, pct: number) =>
+    h(
+      'span',
+      { class: `meter${pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : ''}` },
+      `${label} `,
+      h('span', { class: 'meter-bar' }, h('span', { style: `width:${Math.min(100, pct)}%` })),
+      ` ${Math.round(pct)}%`
+    )
+  if (quota.fiveH !== undefined) parts.push(meter('5h', quota.fiveH))
+  if (quota.sevenD !== undefined) parts.push(meter('7d', quota.sevenD))
+  quotaEl.replaceChildren(...parts)
 }
 
 function renderHeader(): void {
   const t = activeTab()
+  const split = !!validSplit()
   const actions = h(
     'div',
     { class: 'header-actions' },
+    h(
+      'button',
+      {
+        class: `ib${split ? ' on' : ''}`,
+        'aria-label': split ? 'Juntar a tela' : 'Dividir tela',
+        title: `${split ? 'Juntar a tela' : 'Dividir tela'} (${isMac() ? '⌘D' : 'Ctrl+Shift+D'})`,
+        'aria-pressed': String(split),
+        onclick: () => void toggleSplit()
+      },
+      icon('split', 16)
+    ),
+    h(
+      'button',
+      { class: 'ib', 'aria-label': 'Paleta de comandos', title: `Paleta de comandos (${isMac() ? '⌘K' : 'Ctrl+Shift+P'})`, onclick: openMainPalette },
+      icon('command', 15)
+    ),
     h(
       'button',
       {
@@ -576,9 +945,33 @@ function renderHeader(): void {
       ),
       h('div', { class: 'header-meta mono' }, meta)
     ),
+    claudeChips(r) ?? "",
     actions
   )
   document.title = `${project?.name ?? 'Baton'} — ${tabLabel(t)}`
+}
+
+/** Modelo · effort, contexto e há quanto tempo a sessão existe, da barra de status do Claude. */
+function claudeChips(r: Runtime | undefined): HTMLElement | null {
+  const i = r?.info
+  if (!i || (!i.model && i.ctxPct === undefined)) return null
+  const chips: HTMLElement[] = []
+  if (i.model) chips.push(h('span', { class: 'chip', title: 'Modelo e effort' }, [i.model, i.effort].filter(Boolean).join(' · ')))
+  if (i.ctxPct !== undefined) {
+    const pct = i.ctxPct
+    const tokens = i.ctxTokens ? ` (${i.ctxTokens >= 1000 ? (i.ctxTokens / 1000).toFixed(1) + 'k' : i.ctxTokens})` : ''
+    chips.push(
+      h(
+        'span',
+        { class: `chip meter${pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : ''}`, title: 'Contexto usado' },
+        'ctx ',
+        h('span', { class: 'meter-bar' }, h('span', { style: `width:${Math.min(100, pct)}%` })),
+        ` ${Math.round(pct)}%${tokens}`
+      )
+    )
+  }
+  if (i.durationMs) chips.push(h('span', { class: 'chip', title: 'Duração da sessão' }, `sessão ${duration(i.durationMs)}`))
+  return h('div', { class: 'chips' }, ...chips)
 }
 
 function renderEmpty(): void {
@@ -605,13 +998,15 @@ function renderEmpty(): void {
 async function tabMenu(t: TabInfo): Promise<void> {
   const pick = await api.popupMenu([
     { id: 'rename', label: 'Renomear' },
-    { id: 'duplicate', label: 'Nova aba no mesmo projeto' },
+    { id: 'duplicate', label: 'Nova aba na mesma pasta' },
+    { id: 'split', label: 'Abrir ao lado da aba atual' },
     ...(t.customName ? [{ id: 'auto', label: 'Voltar ao nome automático' }] : []),
     { type: 'separator' },
     { id: 'close', label: 'Fechar aba' }
   ])
   if (pick === 'rename') startRename('tab', t.id)
   if (pick === 'duplicate') void newTab({ cwd: rt.get(t.id)?.cwd ?? t.cwd })
+  if (pick === 'split' && ws.activeTabId && ws.activeTabId !== t.id) splitWith(ws.activeTabId, t.id)
   if (pick === 'auto') {
     t.customName = undefined
     save()
@@ -623,12 +1018,17 @@ async function tabMenu(t: TabInfo): Promise<void> {
 async function projectMenu(p: Project): Promise<void> {
   const pick = await api.popupMenu([
     { id: 'new', label: 'Nova aba aqui' },
+    { id: 'claude', label: 'Nova sessão do Claude aqui' },
+    { id: 'resume', label: 'Retomar sessão do Claude aqui…' },
+    { type: 'separator' },
     { id: 'rename', label: 'Renomear grupo' },
     { id: 'reveal', label: isMac() ? 'Mostrar no Finder' : 'Mostrar na pasta' },
     { type: 'separator' },
     { id: 'close', label: 'Fechar todas as abas' }
   ])
   if (pick === 'new') void newTab({ projectId: p.id })
+  if (pick === 'claude') void newTab({ projectId: p.id, command: 'claude' })
+  if (pick === 'resume') openResume([p.path], p.name)
   if (pick === 'rename') startRename('project', p.id)
   if (pick === 'reveal') void api.reveal(p.path)
   if (pick === 'close') void closeGroup(p)
@@ -673,7 +1073,19 @@ function showTip(html: string | null, x = 0, y = 0): void {
 
 function handleMenu(cmd: MenuCommand): void {
   if (cmd !== 'settings' && isSettingsOpen()) closeSettings()
+  if (paletteOpen()) {
+    closePalette()
+    if (cmd === 'palette') return activeView()?.focus()
+  }
   switch (cmd) {
+    case 'palette':
+      return openMainPalette()
+    case 'next-waiting':
+      return nextWaiting()
+    case 'split':
+      return void toggleSplit()
+    case 'resume':
+      return openResume()
     case 'new-tab':
       return void newTab()
     case 'close-tab':
@@ -719,6 +1131,17 @@ function setupDrop(): void {
   terminalsEl.addEventListener('dragover', (e) => e.preventDefault())
   terminalsEl.addEventListener('drop', (e) => {
     e.preventDefault()
+    // Uma aba da barra lateral solta no terminal abre ao lado da atual (no lado em que caiu).
+    const tabId = e.dataTransfer?.getData('text/baton-tab')
+    if (tabId && ws.activeTabId && tabId !== ws.activeTabId) {
+      const r = terminalsEl.getBoundingClientRect()
+      const left = e.clientX < r.left + r.width / 2
+      dragging = null
+      endDrag()
+      if (left) splitWith(tabId, ws.activeTabId)
+      else splitWith(ws.activeTabId, tabId)
+      return
+    }
     const files = [...(e.dataTransfer?.files ?? [])]
     if (!files.length) return
     const quoted = files.map((f) => api.pathForFile(f)).filter(Boolean).map((p) => (/[^\w@%+=:,./-]/.test(p) ? `'${p.replace(/'/g, `'\\''`)}'` : p))
@@ -757,6 +1180,14 @@ async function init(): Promise<void> {
     queueRender()
   })
   api.onClaudeStatus(setStatus)
+  api.onClaudeInfo(setInfo)
+  setInterval(tickTimers, 1000)
+  // O tema (escuro, claro ou do sistema) é aplicado pelo processo principal; aqui só seguimos o resultado.
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    const light = isLightTheme()
+    for (const v of views.values()) v.setTheme(light)
+    editor.setTheme(light)
+  })
   api.onSettingsChanged((s) => (settings = s))
   api.onMenu(handleMenu)
 

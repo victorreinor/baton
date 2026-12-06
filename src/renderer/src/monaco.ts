@@ -51,5 +51,31 @@ export function setupMonaco(): typeof monaco {
       'scrollbar.shadow': '#00000000'
     }
   })
+  monaco.editor.defineTheme('baton-light', {
+    base: 'vs',
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: '6e7781', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '8250df' },
+      { token: 'string', foreground: '0a3069' },
+      { token: 'number', foreground: '953800' },
+      { token: 'type', foreground: '1b7c83' },
+      { token: 'function', foreground: '0550ae' }
+    ],
+    colors: {
+      'editor.background': '#00000000',
+      'editorGutter.background': '#00000000',
+      'minimap.background': '#00000000',
+      'editor.lineHighlightBackground': '#0000000a',
+      'editor.lineHighlightBorder': '#00000000',
+      'editorLineNumber.foreground': '#8c959f',
+      'editorLineNumber.activeForeground': '#24292f',
+      'editor.selectionBackground': '#0969da33',
+      'editorWidget.background': '#f6f8fa',
+      'editorStickyScroll.background': '#f6f8fa',
+      'scrollbarSlider.background': '#0000001a',
+      'scrollbar.shadow': '#00000000'
+    }
+  })
   return monaco
 }

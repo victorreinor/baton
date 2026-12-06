@@ -7,7 +7,7 @@ import type { ResolvedPath, Settings } from '@shared/types'
 
 const isMac = navigator.userAgent.includes('Mac')
 
-export const THEME: ITheme = {
+export const THEME_DARK: ITheme = {
   background: '#00000000',
   foreground: '#d5dae0',
   cursor: '#e6e8eb',
@@ -31,6 +31,32 @@ export const THEME: ITheme = {
   brightWhite: '#f3f4f6'
 }
 
+export const THEME_LIGHT: ITheme = {
+  background: '#00000000',
+  foreground: '#24292f',
+  cursor: '#24292f',
+  cursorAccent: '#ffffff',
+  selectionBackground: 'rgba(9, 105, 218, 0.22)',
+  black: '#24292f',
+  red: '#cf222e',
+  green: '#116329',
+  yellow: '#8a5a00',
+  blue: '#0969da',
+  magenta: '#8250df',
+  cyan: '#1b7c83',
+  white: '#6e7781',
+  brightBlack: '#57606a',
+  brightRed: '#a40e26',
+  brightGreen: '#1a7f37',
+  brightYellow: '#633c01',
+  brightBlue: '#218bff',
+  brightMagenta: '#a475f9',
+  brightCyan: '#3192aa',
+  brightWhite: '#8c959f'
+}
+
+export const isLightTheme = () => matchMedia('(prefers-color-scheme: light)').matches
+
 const URL_RE = /https?:\/\/[^\s"'<>`)\]]+/g
 /** Qualquer coisa com cara de caminho; quem decide se é arquivo de verdade é o processo principal. */
 const PATH_RE = /[\w~./@+-]+(?::\d+(?::\d+)?)?/g
@@ -42,7 +68,11 @@ export interface TerminalHooks {
   showTip(text: string | null, x?: number, y?: number): void
   /** Título que o programa deu à aba (o Claude Code manda o nome da sessão, inclusive o do /rename). */
   onTitle(title: string): void
+  /** O terminal ganhou o foco do teclado (na tela dividida, decide qual aba está ativa). */
+  onFocus(): void
 }
+
+export type Slot = 'full' | 'left' | 'right'
 
 /** Mapa índice-da-string → coluna da célula, para links certos mesmo com acentos e emoji largos. */
 function columnsOf(line: IBufferLine, cols: number): { text: string; col: number[] } {
@@ -72,6 +102,7 @@ export class TerminalView {
   private linkCache = new Map<number, { text: string; links: ILink[] }>()
   private pendingLink?: ILink
   private hoverFrame = 0
+  private pendingInput?: string
 
   constructor(
     readonly id: string,
@@ -86,7 +117,7 @@ export class TerminalView {
     this.term = new Terminal({
       allowProposedApi: true,
       allowTransparency: true,
-      theme: THEME,
+      theme: isLightTheme() ? THEME_LIGHT : THEME_DARK,
       fontFamily: settings.fontFamily,
       fontSize: settings.fontSize,
       lineHeight: settings.lineHeight,
@@ -191,12 +222,27 @@ export class TerminalView {
     parent.append(this.el)
   }
 
-  show(): void {
+  setSlot(slot: Slot): void {
+    this.el.dataset.slot = slot
+  }
+
+  setTheme(light: boolean): void {
+    this.term.options.theme = light ? THEME_LIGHT : THEME_DARK
+  }
+
+  /** Digita algo no shell assim que ele existir (usado para abrir uma aba já com `claude --resume`). */
+  queueInput(text: string): void {
+    if (this.spawned) window.baton.write(this.id, text)
+    else this.pendingInput = text
+  }
+
+  show(focus = true): void {
     this.el.hidden = false
     if (!this.opened) {
       this.term.open(this.el)
       this.opened = true
       this.resizeObserver.observe(this.el)
+      this.term.textarea?.addEventListener('focus', () => this.hooks.onFocus())
     }
     // Um contexto WebGL só para a aba visível: o navegador limita quantos podem existir.
     if (!this.webgl) {
@@ -215,8 +261,12 @@ export class TerminalView {
     if (!this.spawned) {
       this.spawned = true
       window.baton.spawn(this.id, this.projectPath, this.term.cols, this.term.rows)
+      if (this.pendingInput) {
+        window.baton.write(this.id, this.pendingInput)
+        this.pendingInput = undefined
+      }
     }
-    this.term.focus()
+    if (focus) this.term.focus()
   }
 
   hide(): void {

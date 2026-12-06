@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor'
 import { h, icon } from './dom'
+import { isLightTheme } from './terminal'
 
 type MonacoNs = typeof Monaco
 
@@ -159,6 +160,10 @@ export class EditorPane {
     this.editor?.layout()
   }
 
+  setTheme(light: boolean): void {
+    this.monaco?.editor.setTheme(light ? 'baton-light' : 'baton')
+  }
+
   setFontSize(size: number): void {
     this.editor?.updateOptions({ fontSize: size })
   }
@@ -166,7 +171,7 @@ export class EditorPane {
   private ensureEditor(monaco: MonacoNs): void {
     if (this.editor) return
     this.editor = monaco.editor.create(this.host, {
-      theme: 'baton',
+      theme: isLightTheme() ? 'baton-light' : 'baton',
       automaticLayout: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono'),
       fontSize: 13,

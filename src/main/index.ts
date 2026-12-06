@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +13,8 @@ import {
   type Workspace
 } from '@shared/types'
 import { FileWatcher, readTextFile, resolvePaths, writeTextFile } from './files'
-import { hooksInstalled, installHooks, startHookServer, uninstallHooks, type HookServer } from './hooks'
+import { installHooks, integrationState, startHookServer, uninstallHooks, type HookServer } from './hooks'
+import { listSessions } from './sessions'
 import { buildMenu } from './menu'
 import { PtyManager } from './pty'
 import { JsonStore } from './store'
@@ -53,6 +54,12 @@ function setSettings(next: Settings): void {
   settings = { ...DEFAULT_SETTINGS, ...next }
   settingsStore.write(settings)
   if (blurChanged) applyWindowEffects()
+  applyTheme()
+}
+
+/** O tema do app também vale para o desfoque, as caixas de diálogo e o prefers-color-scheme da janela. */
+function applyTheme(): void {
+  nativeTheme.themeSource = settings.theme
 }
 
 /** Caixa de confirmação nativa. Com "Não perguntar de novo" marcado, desliga a configuração. */
@@ -97,6 +104,7 @@ function applyWindowEffects(): void {
 }
 
 function createWindow(): void {
+  applyTheme()
   win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -239,23 +247,27 @@ function registerIpc(): void {
     else app.setBadgeCount(Number(text) || 0)
   })
 
-  ipcMain.handle('claude:hooks-installed', () => hooksInstalled())
+  ipcMain.handle('claude:hooks-installed', () => integrationState())
   ipcMain.handle('claude:install-hooks', () => {
     installHooks()
-    return hooksInstalled()
+    return integrationState()
   })
   ipcMain.handle('claude:uninstall-hooks', () => {
     uninstallHooks()
-    return hooksInstalled()
+    return integrationState()
   })
+  ipcMain.handle('claude:sessions', (_e, dirs: string[]) => listSessions(dirs))
 }
 
 app.whenReady().then(async () => {
-  hookServer = await startHookServer((tab, status) => {
-    if (status) claudeStatus.set(tab, status)
-    else claudeStatus.delete(tab)
-    send('claude:status', tab, status)
-  })
+  hookServer = await startHookServer(
+    (tab, status) => {
+      if (status) claudeStatus.set(tab, status)
+      else claudeStatus.delete(tab)
+      send('claude:status', tab, status)
+    },
+    (tab, info) => send('claude:info', tab, info)
+  )
   registerIpc()
   createWindow()
 
