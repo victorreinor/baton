@@ -42,10 +42,6 @@ export interface TerminalHooks {
   showTip(text: string | null, x?: number, y?: number): void
 }
 
-function linkModifier(e: MouseEvent): boolean {
-  return isMac ? e.metaKey : e.ctrlKey
-}
-
 /** Mapa índice-da-string → coluna da célula, para links certos mesmo com acentos e emoji largos. */
 function columnsOf(line: IBufferLine, cols: number): { text: string; col: number[] } {
   let text = ''
@@ -95,7 +91,14 @@ export class TerminalView {
       macOptionClickForcesSelection: true,
       drawBoldTextInBrightColors: false,
       minimumContrastRatio: 1,
-      fontWeightBold: '600'
+      fontWeightBold: '600',
+      // Links OSC 8 (o Claude Code usa): sem isto, o xterm pede confirmação e tenta abrir uma janela interna.
+      linkHandler: {
+        allowNonHttpProtocols: true,
+        activate: (_e, uri) => void this.openUri(uri),
+        hover: (e, uri) => this.hooks.showTip(uri.startsWith('file:') ? 'Clique para abrir no editor' : 'Clique para abrir no navegador', e.clientX, e.clientY),
+        leave: () => this.hooks.showTip(null)
+      }
     })
     this.term.loadAddon(this.fit)
     const unicode = new Unicode11Addon()
@@ -223,6 +226,22 @@ export class TerminalView {
     return true
   }
 
+  /** Abre um link OSC 8: http(s) no navegador; file:// no editor (ou na pasta, se for diretório). */
+  private async openUri(uri: string): Promise<void> {
+    if (/^https?:\/\//i.test(uri)) return window.baton.openExternal(uri)
+    if (!uri.startsWith('file:')) return
+    let path: string
+    try {
+      path = decodeURIComponent(new URL(uri).pathname)
+    } catch {
+      return
+    }
+    const line = uri.match(/#L?(\d+)(?::(\d+))?$/)
+    const [file] = await window.baton.resolvePaths([path], [])
+    if (file) this.hooks.openFile({ ...file, line: file.line ?? (line ? Number(line[1]) : undefined), column: file.column ?? (line?.[2] ? Number(line[2]) : undefined) })
+    else void window.baton.reveal(path)
+  }
+
   private async provideLinks(y: number): Promise<ILink[] | undefined> {
     const line = this.term.buffer.active.getLine(y - 1)
     if (!line) return undefined
@@ -234,7 +253,6 @@ export class TerminalView {
       start: { x: col[start] + 1, y },
       end: { x: col[end - 1] + 1, y }
     })
-    const tip = isMac ? '<kbd>⌘</kbd> + clique' : '<kbd>Ctrl</kbd> + clique'
 
     let masked = text
     for (const m of text.matchAll(URL_RE)) {
@@ -245,10 +263,8 @@ export class TerminalView {
         range: range(start, start + url.length),
         text: url,
         decorations: { underline: true, pointerCursor: true },
-        activate: (e) => {
-          if (linkModifier(e)) void window.baton.openExternal(url)
-        },
-        hover: (e) => this.hooks.showTip(`${tip} abre no navegador`, e.clientX, e.clientY),
+        activate: () => void window.baton.openExternal(url),
+        hover: (e) => this.hooks.showTip('Clique para abrir no navegador', e.clientX, e.clientY),
         leave: () => this.hooks.showTip(null)
       })
     }
@@ -273,10 +289,8 @@ export class TerminalView {
           range: range(f.start, f.start + f.raw.length),
           text: f.raw,
           decorations: { underline: true, pointerCursor: true },
-          activate: (e) => {
-            if (linkModifier(e)) this.hooks.openFile(file)
-          },
-          hover: (e) => this.hooks.showTip(`${tip} abre no editor`, e.clientX, e.clientY),
+          activate: () => this.hooks.openFile(file),
+          hover: (e) => this.hooks.showTip('Clique para abrir no editor', e.clientX, e.clientY),
           leave: () => this.hooks.showTip(null)
         })
       })

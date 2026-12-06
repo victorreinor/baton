@@ -110,7 +110,7 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     ['Renomear aba', isMac ? '⌘⇧R' : 'Ctrl+Shift+R'],
     ['Novo projeto', isMac ? '⌘⇧O' : 'Ctrl+Shift+O'],
     ['Mostrar ou esconder o editor', isMac ? '⌘E' : 'Ctrl+Shift+E'],
-    ['Abrir caminho no editor', isMac ? '⌘ + clique' : 'Ctrl + clique'],
+    ['Abrir caminho ou link', 'clique'],
     ['Limpar terminal', isMac ? '⌘K' : 'Ctrl+Shift+K'],
     ['Configurações', isMac ? '⌘,' : 'Ctrl+,']
   ]
