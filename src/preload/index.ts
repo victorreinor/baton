@@ -3,6 +3,7 @@ import type {
   ClaudeStatus,
   ConfirmRequest,
   ContextMenuItem,
+  GitInfo,
   MenuCommand,
   OpenedFile,
   PlatformInfo,
@@ -34,11 +35,12 @@ const api = {
   resize: (id: string, cols: number, rows: number): void => ipcRenderer.send('pty:resize', id, cols, rows),
   kill: (id: string): void => ipcRenderer.send('pty:kill', id),
   cwd: (id: string): Promise<string | undefined> => ipcRenderer.invoke('pty:cwd', id),
+  cwds: (ids: string[]): Promise<Record<string, string>> => ipcRenderer.invoke('pty:cwds', ids),
   onData: (cb: (id: string, data: string) => void): Off => on('pty:data', cb),
   onExit: (cb: (id: string, code: number) => void): Off => on('pty:exit', cb),
   onProcess: (cb: (id: string, name: string) => void): Off => on('pty:process', cb),
 
-  gitBranch: (cwd: string): Promise<string | null> => ipcRenderer.invoke('git:branch', cwd),
+  gitInfo: (cwd: string): Promise<GitInfo> => ipcRenderer.invoke('git:info', cwd),
 
   resolvePaths: (candidates: string[], bases: string[]): Promise<(ResolvedPath | null)[]> =>
     ipcRenderer.invoke('fs:resolve', candidates, bases),

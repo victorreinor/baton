@@ -108,7 +108,7 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     ['Ir para a aba 1–9', isMac ? '⌘1–9' : 'Alt+1–9'],
     ['Próxima / anterior', isMac ? '⌘⇧] / ⌘⇧[' : 'Ctrl+PgDn / PgUp'],
     ['Renomear aba', isMac ? '⌘⇧R' : 'Ctrl+Shift+R'],
-    ['Novo projeto', isMac ? '⌘⇧O' : 'Ctrl+Shift+O'],
+    ['Abrir pasta numa aba nova', isMac ? '⌘⇧O' : 'Ctrl+Shift+O'],
     ['Mostrar ou esconder o editor', isMac ? '⌘E' : 'Ctrl+Shift+E'],
     ['Abrir caminho ou link', 'clique'],
     ['Limpar terminal', isMac ? '⌘K' : 'Ctrl+Shift+K'],

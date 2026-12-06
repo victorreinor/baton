@@ -38,7 +38,7 @@ export function buildMenu(win: BrowserWindow): void {
       label: 'Arquivo',
       submenu: [
         { label: 'Nova aba', accelerator: key('Cmd+T', 'Ctrl+Shift+T'), click: send('new-tab') },
-        { label: 'Novo projeto…', accelerator: key('Cmd+Shift+O', 'Ctrl+Shift+O'), click: send('new-project') },
+        { label: 'Abrir pasta…', accelerator: key('Cmd+Shift+O', 'Ctrl+Shift+O'), click: send('new-project') },
         { type: 'separator' },
         { label: 'Renomear aba', accelerator: key('Cmd+Shift+R', 'Ctrl+Shift+R'), click: send('rename-tab') },
         { label: 'Fechar aba', accelerator: key('Cmd+W', 'Ctrl+Shift+W'), click: send('close-tab') },

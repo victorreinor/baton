@@ -16,13 +16,13 @@
 ## O que ele faz
 
 - **Seu terminal de sempre.** Cada aba roda o seu shell de login (`zsh -l`), então o oh-my-zsh, o tema, os aliases e os plugins entram do jeito que estão.
-- **Abas na lateral, por projeto.** Cada pasta vira um grupo com as abas dela. A aba ativa fica bem destacada, e o nome dela aparece grande no topo. Numa aba com o Claude, o nome é o da sessão (o que você der com `/rename`, ou o título que o Claude cria sozinho); nas outras, o programa que está rodando (`vim`, `python`…). Um nome dado com dois cliques na aba tem prioridade. Nome comprido rola como letreiro na aba ativa e na que está sob o mouse.
+- **Abas na lateral, agrupadas sozinhas.** Cada aba fica no grupo do repositório git em que está, com a branch ao lado: deu `cd mordor-2`, ela passa para o grupo **mordor-2**. Fora de um repositório, o grupo é a própria pasta. Grupo sem abas some. A aba ativa fica bem destacada, e o nome dela aparece grande no topo. Numa aba com o Claude, o nome é o da sessão (o que você der com `/rename`, ou o título que o Claude cria sozinho); nas outras, o programa que está rodando (`vim`, `python`…). Um nome dado com dois cliques na aba tem prioridade. Nome comprido rola como letreiro na aba ativa e na que está sob o mouse.
 - **Status do Claude em cada aba.** *trabalhando* (azul), *esperando você* (âmbar) ou *terminou* (verde). Quando uma sessão para e você está em outra aba ou em outro app, chega uma notificação, e o ícone no Dock mostra quantas estão esperando você.
 - **Caminho clicável.** Um clique em `src/app.ts:42` abre o arquivo no editor embutido (Monaco, o mesmo do VS Code) já na linha certa. Funciona também com o Claude Code em tela cheia, que captura o mouse: o clique num link é do Baton, e os outros cliques continuam indo para o Claude. Se o Claude mudar o arquivo enquanto ele está aberto, o editor recarrega sozinho. Links `https://` abrem no navegador, inclusive os que o próprio Claude Code imprime.
 - **Janela transparente e desfocada.** Dá para ajustar a opacidade do fundo e ligar o desfoque do que está atrás da janela. O texto continua nítido.
 - **Arrastar arquivos** do Finder para o terminal cola os caminhos, o que é útil para mandar arquivos ao Claude.
 - **Confirmação antes de fechar.** <kbd>⌘W</kbd> pergunta antes de fechar a aba e <kbd>⌘Q</kbd> antes de sair, avisando se algum Claude ainda está trabalhando. Dá para desligar nas configurações ou marcando "Não perguntar de novo".
-- **Abas restauradas.** Ao reabrir o app, os projetos e as abas voltam como estavam (cada shell é recriado na pasta do projeto).
+- **Abas restauradas.** Ao reabrir o app, as abas voltam como estavam, cada uma na última pasta em que estava. Uma aba nova (<kbd>⌘T</kbd>) abre na mesma pasta da aba atual.
 
 ## Rodar
 
@@ -60,7 +60,7 @@ Para desfazer, clique em **Remover integração**.
 | Ir para a aba 1–9 | <kbd>⌘1</kbd>–<kbd>⌘9</kbd> | <kbd>Alt+1</kbd>–<kbd>Alt+9</kbd> |
 | Próxima / anterior | <kbd>⌘⇧]</kbd> / <kbd>⌘⇧[</kbd> ou <kbd>Ctrl+Tab</kbd> | <kbd>Ctrl+PgDn</kbd> / <kbd>Ctrl+PgUp</kbd> |
 | Renomear aba | <kbd>⌘⇧R</kbd> ou dois cliques | <kbd>Ctrl+Shift+R</kbd> |
-| Novo projeto | <kbd>⌘⇧O</kbd> | <kbd>Ctrl+Shift+O</kbd> |
+| Abrir pasta numa aba nova | <kbd>⌘⇧O</kbd> | <kbd>Ctrl+Shift+O</kbd> |
 | Mostrar ou esconder o editor | <kbd>⌘E</kbd> | <kbd>Ctrl+Shift+E</kbd> |
 | Salvar no editor | <kbd>⌘S</kbd> | <kbd>Ctrl+S</kbd> |
 | Fechar o arquivo do editor (com o foco nele) | <kbd>⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |

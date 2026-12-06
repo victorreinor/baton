@@ -7,6 +7,7 @@ import {
   type ClaudeStatus,
   type ConfirmRequest,
   type ContextMenuItem,
+  type GitInfo,
   type PlatformInfo,
   type Settings,
   type Workspace
@@ -174,12 +175,18 @@ function registerIpc(): void {
   })
   ipcMain.handle('pty:cwd', (_e, id: string) => ptys.cwd(id))
 
-  ipcMain.handle('git:branch', (_e, cwd: string) => {
-    return new Promise<string | null>((resolve) => {
-      execFile('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { timeout: 1500 }, (err, out) => {
-        resolve(err ? null : out.trim() || null)
-      })
+  ipcMain.handle('pty:cwds', (_e, ids: string[]) => ptys.cwds(ids))
+
+  const git = (cwd: string, args: string[]) =>
+    new Promise<string | null>((resolve) => {
+      execFile('git', ['-C', cwd, ...args], { timeout: 1500 }, (err, out) => resolve(err ? null : out.trim() || null))
     })
+  /** Raiz do repositório e branch. symbolic-ref funciona até sem commits; em detached HEAD, o hash curto. */
+  ipcMain.handle('git:info', async (_e, cwd: string): Promise<GitInfo> => {
+    const root = await git(cwd, ['rev-parse', '--show-toplevel'])
+    if (!root) return { root: null, branch: null }
+    const branch = (await git(cwd, ['symbolic-ref', '--short', 'HEAD'])) ?? (await git(cwd, ['rev-parse', '--short', 'HEAD']))
+    return { root, branch }
   })
 
   ipcMain.handle('fs:resolve', (_e, candidates: string[], bases: string[]) => resolvePaths(candidates, bases))

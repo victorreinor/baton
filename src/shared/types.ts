@@ -52,7 +52,10 @@ export interface Project {
 
 export interface TabInfo {
   id: string
+  /** Grupo da barra lateral: o repositório git (ou a pasta) em que a aba está. */
   projectId: string
+  /** Última pasta conhecida do shell; é onde a aba reabre. */
+  cwd?: string
   /** Nome dado pelo usuário. Sem ele, a aba mostra o processo em primeiro plano. */
   customName?: string
 }
@@ -70,6 +73,12 @@ export interface PlatformInfo {
   platform: NodeJS.Platform
   home: string
   defaultShell: string
+}
+
+export interface GitInfo {
+  /** Raiz do repositório, ou null fora de um. */
+  root: string | null
+  branch: string | null
 }
 
 export interface ResolvedPath {

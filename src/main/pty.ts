@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readlinkSync } from 'node:fs'
+import { existsSync, readlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import * as pty from 'node-pty'
 
@@ -47,7 +47,8 @@ export class PtyManager {
       name: 'xterm-256color',
       cols: Math.max(2, opts.cols),
       rows: Math.max(2, opts.rows),
-      cwd: opts.cwd || homedir(),
+      // A pasta salva pode ter sido apagada desde a última vez.
+      cwd: opts.cwd && existsSync(opts.cwd) ? opts.cwd : homedir(),
       env: shellEnv(opts.env)
     })
     const session: Session = { proc, buffer: '', lastProcess: '' }
@@ -105,6 +106,37 @@ export class PtyManager {
   killAll(): void {
     clearInterval(this.poll)
     for (const id of [...this.sessions.keys()]) this.kill(id)
+  }
+
+  /** Pasta atual de várias abas com uma só chamada ao lsof. */
+  cwds(ids: string[]): Promise<Record<string, string>> {
+    const byPid = new Map<number, string>()
+    for (const id of ids) {
+      const s = this.sessions.get(id)
+      if (s) byPid.set(s.proc.pid, id)
+    }
+    const out: Record<string, string> = {}
+    if (!byPid.size) return Promise.resolve(out)
+    if (process.platform === 'linux') {
+      for (const [pid, id] of byPid) {
+        try {
+          out[id] = readlinkSync(`/proc/${pid}/cwd`)
+        } catch {
+          // saiu
+        }
+      }
+      return Promise.resolve(out)
+    }
+    return new Promise((resolve) => {
+      execFile('lsof', ['-a', '-d', 'cwd', '-p', [...byPid.keys()].join(','), '-Fpn'], { timeout: 2000 }, (_err, stdout) => {
+        let pid = 0
+        for (const line of (stdout ?? '').split('\n')) {
+          if (line.startsWith('p')) pid = Number(line.slice(1))
+          else if (line.startsWith('n') && byPid.has(pid)) out[byPid.get(pid)!] = line.slice(1)
+        }
+        resolve(out)
+      })
+    })
   }
 
   /** Pasta atual do shell da aba (muda quando o usuário dá `cd`). */

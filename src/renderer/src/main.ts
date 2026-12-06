@@ -1,5 +1,5 @@
 import './styles.css'
-import type { ClaudeStatus, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
+import type { ClaudeStatus, GitInfo, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
 import { h, icon } from './dom'
 import { EditorPane, loadMonaco } from './editor'
 import { closeSettings, isSettingsOpen, openSettings } from './settings'
@@ -89,9 +89,8 @@ function tabLabel(t: TabInfo): string {
 function viewFor(t: TabInfo): TerminalView {
   let v = views.get(t.id)
   if (v) return v
-  const project = projectOf(t)
-  v = new TerminalView(t.id, project?.path ?? info.home, settings, {
-    bases: async () => [(await currentCwd(t.id)) ?? '', project?.path ?? ''],
+  v = new TerminalView(t.id, t.cwd ?? projectOf(t)?.path ?? info.home, settings, {
+    bases: async () => [(await currentCwd(t.id)) ?? '', projectOf(t)?.path ?? ''],
     openFile: (file) => void editor.open(file.path, file.line, file.column),
     showTip,
     onTitle: (raw) => {
@@ -116,15 +115,22 @@ function activate(id: string): void {
   save()
   render()
   // Logo depois de criado, o shell ainda não entrou na pasta dele: espera um pouco para ler.
-  setTimeout(() => void refreshMeta(id), 400)
+  setTimeout(() => void syncTabs(), 400)
 }
 
-function newTab(projectId?: string): void {
-  const pid = projectId ?? activeTab()?.projectId ?? ws.projects[0]?.id
-  if (!pid) return void newProject()
-  const project = ws.projects.find((p) => p.id === pid)
-  if (project?.collapsed) project.collapsed = false
-  const t: TabInfo = { id: uid(), projectId: pid }
+/**
+ * Abre uma aba numa pasta. Sem pasta: a do + do grupo, senão a pasta atual da aba ativa
+ * (como no iTerm), senão a pasta pessoal. O grupo é o repositório git dessa pasta.
+ */
+async function newTab(opts: { cwd?: string; projectId?: string } = {}): Promise<void> {
+  const active = activeTab()
+  const cwd =
+    opts.cwd ??
+    ws.projects.find((p) => p.id === opts.projectId)?.path ??
+    (active ? (rt.get(active.id)?.cwd ?? active.cwd) : undefined) ??
+    info.home
+  const t: TabInfo = { id: uid(), projectId: '', cwd }
+  await placeTab(t, cwd)
   ws.tabs.push(t)
   activate(t.id)
 }
@@ -175,32 +181,92 @@ function cycle(delta: number): void {
   activate(order[(idx + delta + order.length) % order.length].id)
 }
 
-async function newProject(): Promise<void> {
+async function openFolder(): Promise<void> {
   const path = await api.pickFolder()
-  if (!path) return
-  const existing = ws.projects.find((p) => p.path === path)
-  if (existing) return newTab(existing.id)
-  const p: Project = { id: uid(), name: basename(path), path }
-  ws.projects.push(p)
-  void refreshProjectBranch(p)
-  newTab(p.id)
+  if (path) await newTab({ cwd: path })
 }
 
-async function removeProject(p: Project): Promise<void> {
+async function closeGroup(p: Project): Promise<void> {
   const tabs = ws.tabs.filter((t) => t.projectId === p.id)
-  if (
-    tabs.length &&
-    !(await api.confirm({
-      message: `Remover ${p.name} da lista?`,
-      detail: `${tabs.length === 1 ? 'A aba aberta será fechada' : `As ${tabs.length} abas abertas serão fechadas`}. A pasta não é apagada.`,
-      ok: 'Remover'
-    }))
-  )
-    return
+  if (!tabs.length) return
+  const ok = await api.confirm({
+    message: `Fechar ${tabs.length === 1 ? 'a aba' : `as ${tabs.length} abas`} de ${p.name}?`,
+    detail: 'Os shells e programas dessas abas serão encerrados. A pasta não é apagada.',
+    ok: 'Fechar'
+  })
+  if (!ok) return
   for (const t of tabs) closeTab(t.id)
-  ws.projects = ws.projects.filter((x) => x.id !== p.id)
-  save()
-  render()
+}
+
+// ---------- grupos automáticos ----------
+
+const gitCache = new Map<string, { at: number; info: GitInfo }>()
+
+async function gitInfo(dir: string): Promise<GitInfo> {
+  const hit = gitCache.get(dir)
+  if (hit && Date.now() - hit.at < 4000) return hit.info
+  const res = await api.gitInfo(dir)
+  gitCache.set(dir, { at: Date.now(), info: res })
+  return res
+}
+
+function groupFor(path: string): Project {
+  let p = ws.projects.find((x) => x.path === path)
+  if (!p) {
+    p = { id: uid(), name: path === info.home ? '~' : basename(path), path }
+    ws.projects.push(p)
+  }
+  return p
+}
+
+/** Coloca a aba no grupo do repositório git da pasta dela (ou da própria pasta, fora de um). */
+async function placeTab(t: TabInfo, cwd: string): Promise<boolean> {
+  const g = await gitInfo(cwd)
+  const group = groupFor(g.root ?? cwd)
+  const r = runtime(t.id)
+  r.cwd = cwd
+  r.branch = g.branch
+  projectBranch.set(group.id, g.root ? g.branch : null)
+  const moved = t.projectId !== group.id || t.cwd !== cwd
+  t.projectId = group.id
+  t.cwd = cwd
+  if (moved && group.collapsed) group.collapsed = false
+  return moved
+}
+
+/** Grupo sem abas some: a lista não acumula pastas por onde a aba só passou. */
+function pruneGroups(): void {
+  ws.projects = ws.projects.filter((p) => ws.tabs.some((t) => t.projectId === p.id))
+}
+
+let syncing = false
+
+/** Lê a pasta de todas as abas abertas (uma chamada) e reagrupa as que mudaram. */
+async function syncTabs(): Promise<void> {
+  if (syncing) return
+  syncing = true
+  try {
+    const ids = ws.tabs.filter((t) => views.has(t.id)).map((t) => t.id)
+    const cwds = await api.cwds(ids)
+    let changed = false
+    for (const [id, cwd] of Object.entries(cwds)) {
+      const t = tabById(id)
+      if (!t) continue
+      const r = runtime(id)
+      const before = `${r.cwd}|${r.branch}`
+      r.cwdAt = Date.now()
+      if (await placeTab(t, cwd)) changed = true
+      if (`${r.cwd}|${r.branch}` !== before) changed = true
+    }
+    const groups = ws.projects.length
+    pruneGroups()
+    if (changed || groups !== ws.projects.length) {
+      save()
+      queueRender()
+    }
+  } finally {
+    syncing = false
+  }
 }
 
 // ---------- metadados (pasta, branch, status) ----------
@@ -213,27 +279,6 @@ async function currentCwd(id: string): Promise<string | undefined> {
   return cwd ?? r.cwd
 }
 
-async function refreshMeta(id: string): Promise<void> {
-  const t = tabById(id)
-  if (!t) return
-  const cwd = (await currentCwd(id)) ?? projectOf(t)?.path
-  if (!cwd) return
-  const branch = await api.gitBranch(cwd)
-  const r = runtime(id)
-  if (r.branch !== branch || r.cwd !== cwd) {
-    r.branch = branch
-    r.cwd = cwd
-    queueRender()
-  }
-}
-
-async function refreshProjectBranch(p: Project): Promise<void> {
-  const b = await api.gitBranch(p.path)
-  if (projectBranch.get(p.id) !== b) {
-    projectBranch.set(p.id, b)
-    queueRender()
-  }
-}
 
 function setStatus(id: string, status: ClaudeStatus | null): void {
   const t = tabById(id)
@@ -311,7 +356,7 @@ function buildSidebarFrame(): void {
     h(
       'div',
       { class: 'sidebar-foot' },
-      h('button', { class: 'ib', onclick: () => void newProject() }, icon('folder', 15), 'Novo projeto'),
+      h('button', { class: 'ib', onclick: () => void openFolder() }, icon('folder', 15), 'Abrir pasta'),
       h('span', { class: 'grow' }),
       h('button', { class: 'ib', 'aria-label': 'Configurações', title: 'Configurações', onclick: toggleSettings }, icon('gear', 16))
     )
@@ -404,7 +449,7 @@ function renderSidebar(force = false): void {
           ),
           h(
             'button',
-            { class: 'ib small', 'aria-label': `Nova aba em ${p.name}`, title: 'Nova aba', onclick: () => newTab(p.id) },
+            { class: 'ib small', 'aria-label': `Nova aba em ${p.name}`, title: 'Nova aba', onclick: () => void newTab({ projectId: p.id }) },
             icon('plus', 14)
           )
         ),
@@ -544,12 +589,12 @@ function renderEmpty(): void {
       'div',
       { class: 'empty-state' },
       h('strong', {}, 'Nenhuma aba aberta'),
-      h('span', {}, ws.projects.length ? 'Abra uma aba em um projeto ou adicione uma pasta nova.' : 'Adicione a pasta de um projeto para começar.'),
+      h('span', {}, 'As abas se agrupam sozinhas pelo repositório git em que estão.'),
       h(
         'div',
         { style: 'display:flex;gap:8px;margin-top:4px' },
-        ws.projects.length ? h('button', { class: 'btn', onclick: () => newTab() }, icon('plus', 15), 'Nova aba') : null,
-        h('button', { class: 'btn secondary', onclick: () => void newProject() }, icon('folder', 15), 'Abrir projeto')
+        h('button', { class: 'btn', onclick: () => void newTab() }, icon('plus', 15), 'Nova aba'),
+        h('button', { class: 'btn secondary', onclick: () => void openFolder() }, icon('folder', 15), 'Abrir pasta')
       )
     )
   )
@@ -566,7 +611,7 @@ async function tabMenu(t: TabInfo): Promise<void> {
     { id: 'close', label: 'Fechar aba' }
   ])
   if (pick === 'rename') startRename('tab', t.id)
-  if (pick === 'duplicate') newTab(t.projectId)
+  if (pick === 'duplicate') void newTab({ cwd: rt.get(t.id)?.cwd ?? t.cwd })
   if (pick === 'auto') {
     t.customName = undefined
     save()
@@ -577,16 +622,16 @@ async function tabMenu(t: TabInfo): Promise<void> {
 
 async function projectMenu(p: Project): Promise<void> {
   const pick = await api.popupMenu([
-    { id: 'new', label: 'Nova aba' },
-    { id: 'rename', label: 'Renomear' },
+    { id: 'new', label: 'Nova aba aqui' },
+    { id: 'rename', label: 'Renomear grupo' },
     { id: 'reveal', label: isMac() ? 'Mostrar no Finder' : 'Mostrar na pasta' },
     { type: 'separator' },
-    { id: 'remove', label: 'Remover da lista' }
+    { id: 'close', label: 'Fechar todas as abas' }
   ])
-  if (pick === 'new') newTab(p.id)
+  if (pick === 'new') void newTab({ projectId: p.id })
   if (pick === 'rename') startRename('project', p.id)
   if (pick === 'reveal') void api.reveal(p.path)
-  if (pick === 'remove') void removeProject(p)
+  if (pick === 'close') void closeGroup(p)
 }
 
 // ---------- configurações ----------
@@ -630,7 +675,7 @@ function handleMenu(cmd: MenuCommand): void {
   if (cmd !== 'settings' && isSettingsOpen()) closeSettings()
   switch (cmd) {
     case 'new-tab':
-      return newTab()
+      return void newTab()
     case 'close-tab':
       if (editor.focused) {
         void editor.closeActive().then(() => {
@@ -646,7 +691,7 @@ function handleMenu(cmd: MenuCommand): void {
       if (ws.activeTabId) startRename('tab', ws.activeTabId)
       return
     case 'new-project':
-      return void newProject()
+      return void openFolder()
     case 'settings':
       return toggleSettings()
     case 'toggle-editor':
@@ -715,21 +760,26 @@ async function init(): Promise<void> {
   api.onSettingsChanged((s) => (settings = s))
   api.onMenu(handleMenu)
 
-  if (!ws.projects.length) ws.projects.push({ id: uid(), name: basename(info.home), path: info.home })
+  // Abas salvas reabrem na última pasta; versões antigas só guardavam o projeto.
+  for (const t of ws.tabs) t.cwd ??= ws.projects.find((p) => p.id === t.projectId)?.path
   ws.tabs = ws.tabs.filter((t) => ws.projects.some((p) => p.id === t.projectId))
-  for (const p of ws.projects) void refreshProjectBranch(p)
+  pruneGroups()
+  for (const p of ws.projects) {
+    if (p.path === info.home) p.name = '~'
+    void gitInfo(p.path).then((g) => {
+      projectBranch.set(p.id, g.root ? g.branch : null)
+      queueRender()
+    })
+  }
 
-  if (!ws.tabs.length) newTab(ws.projects[0].id)
+  if (!ws.tabs.length) await newTab({ cwd: info.home })
   else activate(tabById(ws.activeTabId)?.id ?? orderedTabs()[0].id)
 
-  setInterval(() => {
-    if (ws.activeTabId) void refreshMeta(ws.activeTabId)
-  }, 3000)
+  setInterval(() => void syncTabs(), 2500)
 
   // Carrega o editor em segundo plano: o primeiro arquivo abre na hora, e uma compilação nova
   // do app não quebra uma janela que já estava aberta.
   requestIdleCallback(() => void loadMonaco().catch(() => {}), { timeout: 3000 })
-  setInterval(() => ws.projects.forEach((p) => void refreshProjectBranch(p)), 15000)
 }
 
 void init()
