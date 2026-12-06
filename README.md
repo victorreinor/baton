@@ -16,7 +16,7 @@
 ## O que ele faz
 
 - **Seu terminal de sempre.** Cada aba roda o seu shell de login (`zsh -l`), então o oh-my-zsh, o tema, os aliases e os plugins entram do jeito que estão.
-- **Abas na lateral, por projeto.** Cada pasta vira um grupo com as abas dela. A aba ativa fica bem destacada, e o nome dela aparece grande no topo. O nome segue o programa que está rodando (`claude`, `vim`, `python`…), ou o nome que você der com dois cliques.
+- **Abas na lateral, por projeto.** Cada pasta vira um grupo com as abas dela. A aba ativa fica bem destacada, e o nome dela aparece grande no topo. Numa aba com o Claude, o nome é o da sessão (o que você der com `/rename`, ou o título que o Claude cria sozinho); nas outras, o programa que está rodando (`vim`, `python`…). Um nome dado com dois cliques na aba tem prioridade. Nome comprido rola como letreiro na aba ativa e na que está sob o mouse.
 - **Status do Claude em cada aba.** *trabalhando* (azul), *esperando você* (âmbar) ou *terminou* (verde). Quando uma sessão para e você está em outra aba ou em outro app, chega uma notificação, e o ícone no Dock mostra quantas estão esperando você.
 - **Caminho clicável.** Um clique em `src/app.ts:42` abre o arquivo no editor embutido (Monaco, o mesmo do VS Code) já na linha certa. Funciona também com o Claude Code em tela cheia, que captura o mouse: o clique num link é do Baton, e os outros cliques continuam indo para o Claude. Se o Claude mudar o arquivo enquanto ele está aberto, o editor recarrega sozinho. Links `https://` abrem no navegador, inclusive os que o próprio Claude Code imprime.
 - **Janela transparente e desfocada.** Dá para ajustar a opacidade do fundo e ligar o desfoque do que está atrás da janela. O texto continua nítido.

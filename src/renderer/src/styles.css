@@ -285,6 +285,46 @@ select:focus-visible {
   font-weight: 600;
 }
 
+.tab-name .marquee {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.tab-name.overflowing {
+  text-overflow: clip;
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+}
+
+.tab.active .tab-name.overflowing .marquee,
+.tab:hover .tab-name.overflowing .marquee {
+  animation-name: marquee;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+.tab.active .tab-name.overflowing,
+.tab:hover .tab-name.overflowing {
+  mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+}
+
+@keyframes marquee {
+  0%,
+  18% {
+    transform: translateX(0);
+  }
+  82%,
+  100% {
+    transform: translateX(var(--shift));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-name.overflowing .marquee {
+    animation: none !important;
+  }
+}
+
 .tab-sub {
   display: flex;
   align-items: center;

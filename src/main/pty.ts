@@ -130,12 +130,14 @@ export class PtyManager {
 
   private pollProcesses(): void {
     for (const [id, s] of this.sessions) {
-      let name = ''
+      let name: string | undefined
       try {
         name = s.proc.process
       } catch {
         continue
       }
+      // Entre um processo e outro (ou logo depois de sair) o node-pty pode não saber o nome.
+      if (!name) continue
       name = name.split('/').pop() ?? name
       if (name && name !== s.lastProcess) {
         s.lastProcess = name

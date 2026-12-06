@@ -40,6 +40,8 @@ export interface TerminalHooks {
   bases(): Promise<string[]>
   openFile(file: ResolvedPath): void
   showTip(text: string | null, x?: number, y?: number): void
+  /** Título que o programa deu à aba (o Claude Code manda o nome da sessão, inclusive o do /rename). */
+  onTitle(title: string): void
 }
 
 /** Mapa índice-da-string → coluna da célula, para links certos mesmo com acentos e emoji largos. */
@@ -111,6 +113,7 @@ export class TerminalView {
 
     this.term.onData((data) => window.baton.write(this.id, data))
     this.term.onResize(({ cols, rows }) => window.baton.resize(this.id, cols, rows))
+    this.term.onTitleChange((title) => this.hooks.onTitle(title))
     this.term.attachCustomKeyEventHandler((e) => this.handleKey(e))
     this.term.registerLinkProvider({ provideLinks: (y, cb) => void this.provideLinks(y).then(cb) })
 

@@ -9,6 +9,8 @@ const api = window.baton
 
 interface Runtime {
   process: string
+  /** Título mandado pelo programa, já sem o ícone animado do começo. */
+  title?: string
   status?: ClaudeStatus
   cwd?: string
   cwdAt?: number
@@ -66,9 +68,17 @@ function isClaude(id: string): boolean {
   return r.process === 'claude' || /^\d+\.\d+\.\d+/.test(r.process) || !!r.status
 }
 
+/** "✳ Corrigir login" → "Corrigir login". O Claude troca o símbolo do começo enquanto trabalha. */
+function cleanTitle(raw: string): string {
+  return raw.replace(/^[^\p{L}\p{N}]+/u, '').trim()
+}
+
 function tabLabel(t: TabInfo): string {
   if (t.customName) return t.customName
-  if (isClaude(t.id)) return 'claude'
+  if (isClaude(t.id)) {
+    const title = rt.get(t.id)?.title
+    return title && title !== 'Claude Code' ? title : 'claude'
+  }
   const p = rt.get(t.id)?.process
   if (p && p !== shellName() && p !== 'login') return p
   return shellName()
@@ -83,7 +93,14 @@ function viewFor(t: TabInfo): TerminalView {
   v = new TerminalView(t.id, project?.path ?? info.home, settings, {
     bases: async () => [(await currentCwd(t.id)) ?? '', project?.path ?? ''],
     openFile: (file) => void editor.open(file.path, file.line, file.column),
-    showTip
+    showTip,
+    onTitle: (raw) => {
+      const r = runtime(t.id)
+      const title = cleanTitle(raw) || undefined
+      if (title === r.title) return
+      r.title = title
+      queueRender()
+    }
   })
   v.attach(terminalsEl)
   views.set(t.id, v)
@@ -401,6 +418,25 @@ function renderSidebar(force = false): void {
       ? groups
       : [h('div', { class: 'empty-projects' }, filter ? 'Nada encontrado.' : 'Nenhum projeto ainda. Abra uma pasta para começar.')])
   )
+  requestAnimationFrame(setupMarquees)
+}
+
+/**
+ * Nome maior que a aba rola de um lado para o outro (na aba ativa e na que está sob o mouse).
+ * A fase vem do relógio, então redesenhar a barra lateral não reinicia o movimento.
+ */
+function setupMarquees(): void {
+  for (const box of projectsEl.querySelectorAll<HTMLElement>('.tab-name')) {
+    const inner = box.firstElementChild as HTMLElement | null
+    if (!inner) continue
+    const overflow = inner.scrollWidth - box.clientWidth
+    box.classList.toggle('overflowing', overflow > 2)
+    if (overflow <= 2) continue
+    const seconds = 2.5 + overflow / 28
+    inner.style.setProperty('--shift', `${-overflow - 4}px`)
+    inner.style.animationDuration = `${seconds}s`
+    inner.style.animationDelay = `${-((performance.now() / 1000) % (seconds * 2))}s`
+  }
 }
 
 function tabRow(t: TabInfo, key?: number): HTMLElement {
@@ -448,7 +484,7 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
               t.customName = v || undefined
               save()
             })
-          : h('span', { class: 'tab-name' }, label),
+          : h('span', { class: 'tab-name', title: label }, h('span', { class: 'marquee' }, label)),
         sub
       ),
       key ? h('span', { class: 'tab-key mono' }, isMac() ? `⌘${key}` : `Alt+${key}`) : null
@@ -668,8 +704,11 @@ async function init(): Promise<void> {
   api.onProcess((id, name) => {
     const r = runtime(id)
     r.process = name
-    // Saiu do Claude e voltou ao shell: o status não vale mais.
-    if (r.status && name === shellName()) setStatus(id, null)
+    // Saiu do Claude e voltou ao shell: o status e o título da sessão não valem mais.
+    if (name === shellName()) {
+      delete r.title
+      if (r.status) setStatus(id, null)
+    }
     queueRender()
   })
   api.onClaudeStatus(setStatus)
