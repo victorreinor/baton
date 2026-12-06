@@ -14,6 +14,10 @@ export interface Settings {
   scrollback: number
   /** Vazio = o shell padrão do usuário ($SHELL). */
   shell: string
+  /** Perguntar antes de fechar uma aba (⌘W, botão ×). */
+  confirmCloseTab: boolean
+  /** Perguntar antes de sair do app (⌘Q, botão vermelho da janela). */
+  confirmQuit: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -26,7 +30,17 @@ export const DEFAULT_SETTINGS: Settings = {
   cursorBlink: true,
   cursorStyle: 'block',
   scrollback: 10000,
-  shell: ''
+  shell: '',
+  confirmCloseTab: true,
+  confirmQuit: true
+}
+
+export interface ConfirmRequest {
+  message: string
+  detail?: string
+  ok: string
+  /** Mostra "Não perguntar de novo"; marcado, desliga essa configuração. */
+  dontAsk?: 'confirmCloseTab' | 'confirmQuit'
 }
 
 export interface Project {

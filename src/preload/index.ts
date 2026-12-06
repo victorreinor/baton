@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   ClaudeStatus,
+  ConfirmRequest,
   ContextMenuItem,
   MenuCommand,
   OpenedFile,
@@ -23,6 +24,8 @@ const api = {
 
   getSettings: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
   setSettings: (s: Settings): Promise<void> => ipcRenderer.invoke('settings:set', s),
+  onSettingsChanged: (cb: (s: Settings) => void): Off => on('settings:changed', cb),
+  confirm: (req: ConfirmRequest): Promise<boolean> => ipcRenderer.invoke('dialog:confirm', req),
   getWorkspace: (): Promise<Workspace> => ipcRenderer.invoke('workspace:get'),
   setWorkspace: (ws: Workspace): void => ipcRenderer.send('workspace:set', ws),
 

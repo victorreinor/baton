@@ -66,6 +66,10 @@ export class TerminalView {
   private spawned = false
   private resizeObserver: ResizeObserver
   private fitFrame = 0
+  /** Links já encontrados por linha, com o texto da linha na hora (para saber se ainda valem). */
+  private linkCache = new Map<number, { text: string; links: ILink[] }>()
+  private pendingLink?: ILink
+  private hoverFrame = 0
 
   constructor(
     readonly id: string,
@@ -111,6 +115,73 @@ export class TerminalView {
     this.term.registerLinkProvider({ provideLinks: (y, cb) => void this.provideLinks(y).then(cb) })
 
     this.resizeObserver = new ResizeObserver(() => this.scheduleFit())
+
+    // Com o mouse capturado pelo programa (Claude Code em tela cheia, vim, htop…), o xterm manda
+    // todo clique para ele e os links param de funcionar. Aqui o clique num link é do Baton.
+    this.el.addEventListener('mousemove', (e) => this.onMouseMove(e), true)
+    this.el.addEventListener('mousedown', (e) => this.onMouseDown(e), true)
+    this.el.addEventListener('mouseup', (e) => this.onMouseUp(e), true)
+  }
+
+  private get mouseCaptured(): boolean {
+    return this.term.modes.mouseTrackingMode !== 'none'
+  }
+
+  /** Célula (coluna e linha do buffer, a partir de 1) sob o ponteiro. */
+  private cellAt(e: MouseEvent): { x: number; y: number } | null {
+    const screen = this.el.querySelector('.xterm-screen')
+    if (!screen) return null
+    const r = screen.getBoundingClientRect()
+    if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) return null
+    const x = Math.floor((e.clientX - r.left) / (r.width / this.term.cols)) + 1
+    const row = Math.floor((e.clientY - r.top) / (r.height / this.term.rows))
+    return { x, y: row + this.term.buffer.active.viewportY + 1 }
+  }
+
+  private lineText(y: number): string {
+    return this.term.buffer.active.getLine(y - 1)?.translateToString(true) ?? ''
+  }
+
+  private cachedLinkAt(e: MouseEvent): ILink | undefined {
+    const cell = this.cellAt(e)
+    if (!cell) return undefined
+    const entry = this.linkCache.get(cell.y)
+    if (!entry || entry.text !== this.lineText(cell.y)) return undefined
+    return entry.links.find((l) => l.range.start.x <= cell.x && cell.x <= l.range.end.x)
+  }
+
+  private onMouseMove(e: MouseEvent): void {
+    if (!this.mouseCaptured) return
+    cancelAnimationFrame(this.hoverFrame)
+    this.hoverFrame = requestAnimationFrame(() => {
+      const cell = this.cellAt(e)
+      if (!cell) return
+      const entry = this.linkCache.get(cell.y)
+      if (!entry || entry.text !== this.lineText(cell.y)) void this.provideLinks(cell.y)
+      const link = this.cachedLinkAt(e)
+      this.el.style.cursor = link ? 'pointer' : ''
+      if (link) this.hooks.showTip(link.text.startsWith('http') ? 'Clique para abrir no navegador' : 'Clique para abrir no editor', e.clientX, e.clientY)
+      else this.hooks.showTip(null)
+    })
+  }
+
+  private onMouseDown(e: MouseEvent): void {
+    if (e.button !== 0 || !this.mouseCaptured) return
+    const link = this.cachedLinkAt(e)
+    if (!link) return
+    e.preventDefault()
+    e.stopPropagation()
+    this.pendingLink = link
+  }
+
+  private onMouseUp(e: MouseEvent): void {
+    const link = this.pendingLink
+    if (!link) return
+    this.pendingLink = undefined
+    e.preventDefault()
+    e.stopPropagation()
+    this.hooks.showTip(null)
+    link.activate(e, link.text)
   }
 
   attach(parent: HTMLElement): void {
@@ -295,6 +366,8 @@ export class TerminalView {
         })
       })
     }
+    this.linkCache.set(y, { text: text.trimEnd(), links })
+    if (this.linkCache.size > 200) this.linkCache.delete(this.linkCache.keys().next().value!)
     return links.length ? links : undefined
   }
 }

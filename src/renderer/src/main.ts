@@ -1,7 +1,7 @@
 import './styles.css'
 import type { ClaudeStatus, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
 import { h, icon } from './dom'
-import { EditorPane } from './editor'
+import { EditorPane, loadMonaco } from './editor'
 import { closeSettings, isSettingsOpen, openSettings } from './settings'
 import { TerminalView } from './terminal'
 
@@ -135,6 +135,22 @@ function closeTab(id: string): void {
   removeTab(id)
 }
 
+/** Fechar pelo ⌘W, pelo × ou pelo menu: pergunta antes, se a configuração pedir. */
+async function requestCloseTab(id: string): Promise<void> {
+  const t = tabById(id)
+  if (!t) return
+  if (settings.confirmCloseTab) {
+    const r = rt.get(id)
+    let detail = 'O shell desta aba será encerrado.'
+    if (r?.status === 'working') detail = 'O Claude ainda está trabalhando nesta aba.'
+    else if (r?.status === 'waiting') detail = 'O Claude está esperando você nesta aba.'
+    else if (r?.process && r.process !== shellName() && r.process !== 'login') detail = `O programa ${r.process} será encerrado.`
+    const ok = await api.confirm({ message: `Fechar a aba “${tabLabel(t)}”?`, detail, ok: 'Fechar aba', dontAsk: 'confirmCloseTab' })
+    if (!ok) return
+  }
+  closeTab(id)
+}
+
 function cycle(delta: number): void {
   const order = orderedTabs()
   if (!order.length) return
@@ -153,9 +169,17 @@ async function newProject(): Promise<void> {
   newTab(p.id)
 }
 
-function removeProject(p: Project): void {
+async function removeProject(p: Project): Promise<void> {
   const tabs = ws.tabs.filter((t) => t.projectId === p.id)
-  if (tabs.length && !confirm(`Fechar as ${tabs.length} abas de ${p.name} e remover o projeto da lista? A pasta não é apagada.`)) return
+  if (
+    tabs.length &&
+    !(await api.confirm({
+      message: `Remover ${p.name} da lista?`,
+      detail: `${tabs.length === 1 ? 'A aba aberta será fechada' : `As ${tabs.length} abas abertas serão fechadas`}. A pasta não é apagada.`,
+      ok: 'Remover'
+    }))
+  )
+    return
   for (const t of tabs) closeTab(t.id)
   ws.projects = ws.projects.filter((x) => x.id !== p.id)
   save()
@@ -423,7 +447,7 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
       ),
       key ? h('span', { class: 'tab-key mono' }, isMac() ? `⌘${key}` : `Alt+${key}`) : null
     ),
-    h('button', { class: 'ib small tab-close', 'aria-label': `Fechar ${label}`, title: 'Fechar aba', onclick: () => closeTab(t.id) }, icon('close', 13))
+    h('button', { class: 'ib small tab-close', 'aria-label': `Fechar ${label}`, title: 'Fechar aba', onclick: () => void requestCloseTab(t.id) }, icon('close', 13))
   )
 }
 
@@ -506,7 +530,7 @@ async function tabMenu(t: TabInfo): Promise<void> {
     save()
     render()
   }
-  if (pick === 'close') closeTab(t.id)
+  if (pick === 'close') void requestCloseTab(t.id)
 }
 
 async function projectMenu(p: Project): Promise<void> {
@@ -520,7 +544,7 @@ async function projectMenu(p: Project): Promise<void> {
   if (pick === 'new') newTab(p.id)
   if (pick === 'rename') startRename('project', p.id)
   if (pick === 'reveal') void api.reveal(p.path)
-  if (pick === 'remove') removeProject(p)
+  if (pick === 'remove') void removeProject(p)
 }
 
 // ---------- configurações ----------
@@ -566,7 +590,7 @@ function handleMenu(cmd: MenuCommand): void {
     case 'new-tab':
       return newTab()
     case 'close-tab':
-      if (ws.activeTabId) closeTab(ws.activeTabId)
+      if (ws.activeTabId) void requestCloseTab(ws.activeTabId)
       return
     case 'next-tab':
       return cycle(1)
@@ -639,6 +663,7 @@ async function init(): Promise<void> {
     queueRender()
   })
   api.onClaudeStatus(setStatus)
+  api.onSettingsChanged((s) => (settings = s))
   api.onMenu(handleMenu)
 
   if (!ws.projects.length) ws.projects.push({ id: uid(), name: basename(info.home), path: info.home })
@@ -651,6 +676,10 @@ async function init(): Promise<void> {
   setInterval(() => {
     if (ws.activeTabId) void refreshMeta(ws.activeTabId)
   }, 3000)
+
+  // Carrega o editor em segundo plano: o primeiro arquivo abre na hora, e uma compilação nova
+  // do app não quebra uma janela que já estava aberta.
+  requestIdleCallback(() => void loadMonaco().catch(() => {}), { timeout: 3000 })
   setInterval(() => ws.projects.forEach((p) => void refreshProjectBranch(p)), 15000)
 }
 

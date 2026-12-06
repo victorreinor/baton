@@ -98,6 +98,10 @@ export class PtyManager {
     }
   }
 
+  get count(): number {
+    return this.sessions.size
+  }
+
   killAll(): void {
     clearInterval(this.poll)
     for (const id of [...this.sessions.keys()]) this.kill(id)

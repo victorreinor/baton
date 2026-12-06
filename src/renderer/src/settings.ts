@@ -221,6 +221,20 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
       })
     ),
 
+    h('h3', {}, 'Ao fechar'),
+    row(
+      'set-confirm-tab',
+      'Confirmar antes de fechar uma aba',
+      `Vale para o ${isMac ? '⌘W' : 'Ctrl+Shift+W'}, o × e o menu da aba.`,
+      toggle('set-confirm-tab', s.confirmCloseTab, (v) => opts.update({ confirmCloseTab: v }))
+    ),
+    row(
+      'set-confirm-quit',
+      'Confirmar antes de sair do Baton',
+      `Vale para o ${isMac ? '⌘Q' : 'Sair'} e para o botão de fechar a janela.`,
+      toggle('set-confirm-quit', s.confirmQuit, (v) => opts.update({ confirmQuit: v }))
+    ),
+
     h('h3', {}, 'Claude Code'),
     h(
       'div',

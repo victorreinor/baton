@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   DEFAULT_SETTINGS,
+  type ClaudeStatus,
+  type ConfirmRequest,
   type ContextMenuItem,
   type PlatformInfo,
   type Settings,
@@ -41,6 +43,52 @@ const ptys = new PtyManager({
 })
 
 const watcher = new FileWatcher((path) => send('file:changed', path))
+const claudeStatus = new Map<string, ClaudeStatus>()
+let quitting = false
+let confirmingQuit = false
+
+function setSettings(next: Settings): void {
+  const blurChanged = next.blur !== settings.blur || next.blurMaterial !== settings.blurMaterial
+  settings = { ...DEFAULT_SETTINGS, ...next }
+  settingsStore.write(settings)
+  if (blurChanged) applyWindowEffects()
+}
+
+/** Caixa de confirmação nativa. Com "Não perguntar de novo" marcado, desliga a configuração. */
+async function confirm(req: ConfirmRequest): Promise<boolean> {
+  if (!win) return true
+  const res = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: [req.ok, 'Cancelar'],
+    defaultId: 0,
+    cancelId: 1,
+    message: req.message,
+    detail: req.detail,
+    checkboxLabel: req.dontAsk ? 'Não perguntar de novo' : undefined
+  })
+  const ok = res.response === 0
+  if (ok && req.dontAsk && res.checkboxChecked) {
+    setSettings({ ...settings, [req.dontAsk]: false })
+    send('settings:changed', settings)
+  }
+  return ok
+}
+
+/** ⌘Q, botão vermelho ou Sair no menu: pergunta antes, se a configuração pedir. */
+async function requestQuit(): Promise<void> {
+  if (confirmingQuit) return
+  if (settings.confirmQuit && ptys.count > 0) {
+    confirmingQuit = true
+    const tabs = ptys.count
+    const busy = [...claudeStatus.values()].filter((s) => s === 'working' || s === 'waiting').length
+    let detail = tabs === 1 ? 'A aba aberta será fechada.' : `As ${tabs} abas abertas serão fechadas.`
+    if (busy) detail += busy === 1 ? ' Uma sessão do Claude ainda está trabalhando ou esperando você.' : ` ${busy} sessões do Claude ainda estão trabalhando ou esperando você.`
+    const ok = await confirm({ message: 'Sair do Baton?', detail, ok: 'Sair', dontAsk: 'confirmQuit' }).finally(() => (confirmingQuit = false))
+    if (!ok) return
+  }
+  quitting = true
+  app.quit()
+}
 
 function applyWindowEffects(): void {
   if (!win || !isMac) return
@@ -84,6 +132,11 @@ function createWindow(): void {
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 
+  win.on('close', (e) => {
+    if (quitting) return
+    e.preventDefault()
+    void requestQuit()
+  })
   win.on('closed', () => {
     ptys.killAll()
     win = null
@@ -98,12 +151,8 @@ function registerIpc(): void {
   }))
 
   ipcMain.handle('settings:get', () => settings)
-  ipcMain.handle('settings:set', (_e, next: Settings) => {
-    const blurChanged = next.blur !== settings.blur || next.blurMaterial !== settings.blurMaterial
-    settings = { ...DEFAULT_SETTINGS, ...next }
-    settingsStore.write(settings)
-    if (blurChanged) applyWindowEffects()
-  })
+  ipcMain.handle('settings:set', (_e, next: Settings) => setSettings(next))
+  ipcMain.handle('dialog:confirm', (_e, req: ConfirmRequest) => confirm(req))
 
   ipcMain.handle('workspace:get', () => workspaceStore.read())
   ipcMain.on('workspace:set', (_e, ws: Workspace) => workspaceStore.write(ws))
@@ -119,7 +168,10 @@ function registerIpc(): void {
   })
   ipcMain.on('pty:write', (_e, id: string, data: string) => ptys.write(id, data))
   ipcMain.on('pty:resize', (_e, id: string, cols: number, rows: number) => ptys.resize(id, cols, rows))
-  ipcMain.on('pty:kill', (_e, id: string) => ptys.kill(id))
+  ipcMain.on('pty:kill', (_e, id: string) => {
+    claudeStatus.delete(id)
+    ptys.kill(id)
+  })
   ipcMain.handle('pty:cwd', (_e, id: string) => ptys.cwd(id))
 
   ipcMain.handle('git:branch', (_e, cwd: string) => {
@@ -192,7 +244,11 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(async () => {
-  hookServer = await startHookServer((tab, status) => send('claude:status', tab, status))
+  hookServer = await startHookServer((tab, status) => {
+    if (status) claudeStatus.set(tab, status)
+    else claudeStatus.delete(tab)
+    send('claude:status', tab, status)
+  })
   registerIpc()
   createWindow()
 
@@ -205,7 +261,21 @@ app.on('window-all-closed', () => {
   app.quit()
 })
 
-app.on('before-quit', () => {
+// Encerramento pedido pelo sistema (kill, desligar): sai sem perguntar.
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+  process.on(sig, () => {
+    quitting = true
+    app.quit()
+  })
+}
+
+app.on('before-quit', (e) => {
+  if (quitting) return
+  e.preventDefault()
+  void requestQuit()
+})
+
+app.on('will-quit', () => {
   settingsStore.flush()
   workspaceStore.flush()
   ptys.killAll()

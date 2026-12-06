@@ -14,8 +14,13 @@ interface OpenFile {
 let monacoPromise: Promise<MonacoNs> | null = null
 
 /** O Monaco só carrega na primeira vez que um arquivo é aberto: o app abre mais rápido. */
-function loadMonaco(): Promise<MonacoNs> {
-  monacoPromise ??= import('./monaco').then((m) => m.setupMonaco())
+export function loadMonaco(): Promise<MonacoNs> {
+  monacoPromise ??= import('./monaco')
+    .then((m) => m.setupMonaco())
+    .catch((err) => {
+      monacoPromise = null
+      throw err
+    })
   return monacoPromise
 }
 
@@ -97,7 +102,16 @@ export class EditorPane {
   async open(path: string, line?: number, column?: number): Promise<void> {
     this.show()
     this.errorEl.hidden = true
-    const monaco = (this.monaco ??= await loadMonaco())
+    let monaco: MonacoNs
+    try {
+      monaco = this.monaco ??= await loadMonaco()
+    } catch {
+      this.errorEl.textContent =
+        'Não foi possível carregar o editor. Se o Baton acabou de ser atualizado, feche e abra o app de novo.'
+      this.errorEl.hidden = false
+      this.host.hidden = true
+      return
+    }
     this.ensureEditor(monaco)
 
     let file = this.files.find((f) => f.path === path)
@@ -190,8 +204,16 @@ export class EditorPane {
     }
   }
 
-  private close(file: OpenFile): void {
-    if (this.isDirty(file) && !confirm(`${base(file.path)} tem alterações não salvas. Fechar mesmo assim?`)) return
+  private async close(file: OpenFile): Promise<void> {
+    if (
+      this.isDirty(file) &&
+      !(await window.baton.confirm({
+        message: `Fechar ${base(file.path)} sem salvar?`,
+        detail: 'As alterações feitas no editor serão perdidas.',
+        ok: 'Fechar sem salvar'
+      }))
+    )
+      return
     window.baton.unwatch(file.path)
     const idx = this.files.indexOf(file)
     this.files.splice(idx, 1)
@@ -256,7 +278,7 @@ export class EditorPane {
             h('span', {}, base(f.path)),
             dirty ? h('span', { class: 'dirty', 'aria-label': 'não salvo' }, '●') : null
           ),
-          h('button', { class: 'ib small', 'aria-label': `Fechar ${base(f.path)}`, onclick: () => this.close(f) }, icon('close', 13))
+          h('button', { class: 'ib small', 'aria-label': `Fechar ${base(f.path)}`, onclick: () => void this.close(f) }, icon('close', 13))
         )
       })
     )
