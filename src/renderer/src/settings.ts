@@ -192,19 +192,19 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     stackRow(
       'set-size',
       'Tamanho da fonte',
-      null,
+      `Só o texto do terminal. Também muda com ${isMac ? '⌘+ e ⌘−; ⌘0 volta ao padrão' : 'Ctrl+= e Ctrl+−; Ctrl+0 volta ao padrão'}.`,
       range('set-size', s.fontSize, 10, 22, 1, (v) => `${v}px`, (v) => opts.update({ fontSize: v }))
     ),
     stackRow(
       'set-lh',
       'Altura da linha',
-      null,
+      'Espaço entre uma linha e outra, em relação ao tamanho da fonte. 1,00 deixa as linhas coladas; valores maiores dão mais respiro.',
       range('set-lh', s.lineHeight, 1, 1.6, 0.05, (v) => v.toFixed(2), (v) => opts.update({ lineHeight: v }))
     ),
     row(
       'set-cursor',
       'Cursor',
-      null,
+      'O formato do marcador de onde o texto vai aparecer. Bloco: um retângulo cheio por cima da letra (█). Barra: uma linha fina em pé antes dela (|). Sublinhado: um traço embaixo dela (_).',
       h(
         'select',
         {
@@ -217,7 +217,7 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
         h('option', { value: 'underline', selected: s.cursorStyle === 'underline' }, 'Sublinhado')
       )
     ),
-    row('set-blink', 'Cursor piscando', null, toggle('set-blink', s.cursorBlink, (v) => opts.update({ cursorBlink: v }))),
+    row('set-blink', 'Cursor piscando', 'Ligado, o cursor (o bloquinho que marca onde o texto vai aparecer) some e volta a cada meio segundo. Desligado, ele fica sempre aceso.', toggle('set-blink', s.cursorBlink, (v) => opts.update({ cursorBlink: v }))),
 
     h('h3', {}, 'Terminal'),
     stackRow(
