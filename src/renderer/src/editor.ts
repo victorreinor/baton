@@ -156,6 +156,11 @@ export class EditorPane {
     this.editor!.focus()
   }
 
+  /** Roda uma ação do Monaco (ex.: `actions.find`): o ⌘F do menu não chega a ele sozinho. */
+  runAction(id: string): void {
+    void this.editor?.getAction(id)?.run()
+  }
+
   layout(): void {
     this.editor?.layout()
   }

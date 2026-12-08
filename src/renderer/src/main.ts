@@ -512,6 +512,7 @@ function openMainPalette(): void {
     [editor.visible ? 'Esconder o editor' : 'Mostrar o editor', 'editor', k('⌘E', 'Ctrl+Shift+E'), () => editor.toggle()],
     ['Abrir pasta numa aba nova…', 'folder', k('⌘⇧O', 'Ctrl+Shift+O'), () => void openFolder()],
     ['Renomear aba', 'command', k('⌘⇧R', 'Ctrl+Shift+R'), () => ws.activeTabId && startRename('tab', ws.activeTabId)],
+    ['Buscar no terminal', 'search', k('⌘F', 'Ctrl+Shift+F'), () => activeView()?.search.open(), 'procurar find pesquisar texto'],
     ['Limpar terminal', 'command', k('⌘⇧K', 'Ctrl+Shift+K'), () => activeView()?.clear()],
     ['Tema escuro', 'theme', undefined, () => updateSettings({ theme: 'dark' }), 'aparência dark'],
     ['Tema claro', 'theme', undefined, () => updateSettings({ theme: 'light' }), 'aparência light'],
@@ -1182,6 +1183,15 @@ function handleMenu(cmd: MenuCommand): void {
       return
     case 'clear':
       return activeView()?.clear()
+    case 'find':
+      if (editor.focused) return editor.runAction('actions.find')
+      return activeView()?.search.open()
+    case 'find-next':
+      if (editor.focused) return editor.runAction('editor.action.nextMatchFindAction')
+      return activeView()?.search.next()
+    case 'find-prev':
+      if (editor.focused) return editor.runAction('editor.action.previousMatchFindAction')
+      return activeView()?.search.previous()
     case 'font-bigger':
       return updateSettings({ fontSize: Math.min(28, settings.fontSize + 1) })
     case 'font-smaller':

@@ -18,6 +18,7 @@
 - **Seu terminal de sempre.** Cada aba roda o seu shell de login (`zsh -l`), então o oh-my-zsh, o tema, os aliases e os plugins entram do jeito que estão.
 - **Abas na lateral, agrupadas sozinhas.** Cada aba fica no grupo do repositório git em que está, com a branch ao lado: deu `cd mordor-2`, ela passa para o grupo **mordor-2**. Fora de um repositório, o grupo é a própria pasta. Grupo sem abas some. A aba ativa fica bem destacada, e o nome dela aparece grande no topo. Numa aba com o Claude, o nome é o da sessão (o que você der com `/rename`, ou o título que o Claude cria sozinho); nas outras, o programa que está rodando (`vim`, `python`…). Um nome dado com dois cliques na aba tem prioridade. Nome comprido rola como letreiro na aba ativa e na que está sob o mouse.
 - **Status do Claude em cada aba.** *trabalhando* (azul), *esperando você* (âmbar) ou *terminou* (verde). Quando uma sessão para e você está em outra aba ou em outro app, chega uma notificação, o ícone pula no Dock e mostra quantas estão esperando você.
+- **Buscar no terminal** (<kbd>⌘F</kbd>). Marca todas as ocorrências na saída, mostra a contagem ("3 de 12"), deixa um tracinho na barra de rolagem onde cada uma está e começa pela mais recente: <kbd>Enter</kbd> sobe, <kbd>⇧Enter</kbd> desce, <kbd>Esc</kbd> fecha. Dá para diferenciar maiúsculas, buscar só a palavra inteira ou usar expressão regular. Com texto selecionado, o ⌘F já busca por ele; no editor, o ⌘F é a busca do próprio editor.
 - **Paleta de comandos** (<kbd>⌘K</kbd>). Digite parte do nome de uma aba, de um grupo ou de uma ação e pule direto para ela. A busca ignora acentos.
 - **Próxima sessão esperando você** (<kbd>⌘J</kbd>). Pula para a próxima aba em que o Claude está esperando você; sem nenhuma, para a próxima que terminou.
 - **Retomar conversas antigas** (<kbd>⌘⇧T</kbd>). Lista as conversas do Claude na pasta da aba (nome do `/rename` ou título gerado, branch e quando foi) e reabre com `claude --resume` numa aba nova. A que já está aberta numa aba só é ativada.
@@ -83,6 +84,8 @@ Para desfazer, clique em **Remover integração**: os hooks saem e a sua barra d
 | Salvar no editor | <kbd>⌘S</kbd> | <kbd>Ctrl+S</kbd> |
 | Fechar o arquivo do editor (com o foco nele) | <kbd>⌘W</kbd> | <kbd>Ctrl+Shift+W</kbd> |
 | Fechar aba ou arquivo | clique com o botão do meio | clique com o botão do meio |
+| Buscar no terminal (ou no editor, com o foco nele) | <kbd>⌘F</kbd> | <kbd>Ctrl+Shift+F</kbd> |
+| Ocorrência anterior / próxima | <kbd>⌘G</kbd> / <kbd>⌘⇧G</kbd> | <kbd>F3</kbd> / <kbd>Shift+F3</kbd> |
 | Limpar terminal | <kbd>⌘⇧K</kbd> | <kbd>Ctrl+Shift+K</kbd> |
 | Tamanho da fonte | <kbd>⌘=</kbd> / <kbd>⌘-</kbd> / <kbd>⌘0</kbd> | <kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd> / <kbd>Ctrl+0</kbd> |
 | Configurações | <kbd>⌘,</kbd> | <kbd>Ctrl+,</kbd> |
@@ -115,7 +118,7 @@ As configurações e as abas ficam em `~/Library/Application Support/Baton/` (ma
 - [ ] Restaurar o conteúdo das abas, não só as pastas
 - [ ] Pasta de trabalho separada (git worktree) para cada tarefa
 - [ ] Reabrir o app com as sessões do Claude retomadas: o Baton já sabe qual conversa estava em cada aba, então pode rodar `claude --resume` sozinho
-- [ ] Buscar no terminal (⌘F) em tudo o que já passou pela aba
+- [x] Buscar no terminal (⌘F) em tudo o que já passou pela aba
 - [ ] Biblioteca de prompts: guardar os prompts mais usados e mandar pela paleta para a aba atual
 - [ ] Mandar o mesmo prompt para várias abas de uma vez (o mesmo ajuste em vários repositórios)
 - [ ] Status do CI na barra lateral, ao lado da branch de cada grupo: rodando, passou ou quebrou

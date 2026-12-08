@@ -63,6 +63,10 @@ export function buildMenu(win: BrowserWindow): void {
         { role: 'paste', label: 'Colar', accelerator: key('Cmd+V', 'Ctrl+Shift+V') },
         { role: 'selectAll', label: 'Selecionar tudo' },
         { type: 'separator' },
+        { label: 'Buscar…', accelerator: key('Cmd+F', 'Ctrl+Shift+F'), click: send('find') },
+        { label: 'Buscar anterior (acima)', accelerator: key('Cmd+G', 'F3'), click: send('find-prev') },
+        { label: 'Buscar próxima (abaixo)', accelerator: key('Cmd+Shift+G', 'Shift+F3'), click: send('find-next') },
+        { type: 'separator' },
         { label: 'Limpar terminal', accelerator: key('Cmd+Shift+K', 'Ctrl+Shift+K'), click: send('clear') }
       ]
     },

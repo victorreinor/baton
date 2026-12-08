@@ -4,11 +4,13 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type IBufferLine, type ILink, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import type { ResolvedPath, Settings } from '@shared/types'
+import { TerminalSearch } from './search'
 
 const isMac = navigator.userAgent.includes('Mac')
 
 export const THEME_DARK: ITheme = {
   background: '#00000000',
+  overviewRulerBorder: '#00000000',
   foreground: '#d5dae0',
   cursor: '#e6e8eb',
   cursorAccent: '#0b0d10',
@@ -33,6 +35,7 @@ export const THEME_DARK: ITheme = {
 
 export const THEME_LIGHT: ITheme = {
   background: '#00000000',
+  overviewRulerBorder: '#00000000',
   foreground: '#24292f',
   cursor: '#24292f',
   cursorAccent: '#ffffff',
@@ -103,6 +106,7 @@ export class TerminalView {
   private pendingLink?: ILink
   private hoverFrame = 0
   private pendingInput?: string
+  readonly search: TerminalSearch
 
   constructor(
     readonly id: string,
@@ -129,6 +133,9 @@ export class TerminalView {
       drawBoldTextInBrightColors: false,
       minimumContrastRatio: 1,
       fontWeightBold: '600',
+      // Régua sobre a barra de rolagem com as ocorrências da busca. 14 é a largura padrão da barra,
+      // então o número de colunas não muda.
+      overviewRuler: { width: 14 },
       // Links OSC 8 (o Claude Code usa): sem isto, o xterm pede confirmação e tenta abrir uma janela interna.
       linkHandler: {
         allowNonHttpProtocols: true,
@@ -147,6 +154,10 @@ export class TerminalView {
     this.term.onTitleChange((title) => this.hooks.onTitle(title))
     this.term.attachCustomKeyEventHandler((e) => this.handleKey(e))
     this.term.registerLinkProvider({ provideLinks: (y, cb) => void this.provideLinks(y).then(cb) })
+
+    this.search = new TerminalSearch(this.term, isLightTheme, () => this.term.focus())
+    this.el.append(this.search.el)
+    this.search.el.addEventListener('focusin', () => this.hooks.onFocus())
 
     this.resizeObserver = new ResizeObserver(() => this.scheduleFit())
 
@@ -185,7 +196,7 @@ export class TerminalView {
   }
 
   private onMouseMove(e: MouseEvent): void {
-    if (!this.mouseCaptured) return
+    if (!this.mouseCaptured || this.search.el.contains(e.target as Node)) return
     cancelAnimationFrame(this.hoverFrame)
     this.hoverFrame = requestAnimationFrame(() => {
       const cell = this.cellAt(e)
@@ -200,7 +211,7 @@ export class TerminalView {
   }
 
   private onMouseDown(e: MouseEvent): void {
-    if (e.button !== 0 || !this.mouseCaptured) return
+    if (e.button !== 0 || !this.mouseCaptured || this.search.el.contains(e.target as Node)) return
     const link = this.cachedLinkAt(e)
     if (!link) return
     e.preventDefault()
@@ -306,6 +317,7 @@ export class TerminalView {
     this.resizeObserver.disconnect()
     cancelAnimationFrame(this.fitFrame)
     this.webgl?.dispose()
+    this.search.dispose()
     this.term.dispose()
     this.el.remove()
   }
