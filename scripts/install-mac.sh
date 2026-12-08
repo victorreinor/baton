@@ -18,4 +18,4 @@ rm -rf /Applications/Baton.app
 ditto "$app" /Applications/Baton.app
 xattr -cr /Applications/Baton.app
 mdimport /Applications/Baton.app
-echo "Instalado em /Applications/Baton.app"
+echo "Baton $(node -p "require('./package.json').version") instalado em /Applications/Baton.app"

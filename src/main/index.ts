@@ -201,7 +201,8 @@ function registerIpc(): void {
     platform: process.platform,
     home: homedir(),
     defaultShell: process.env.SHELL || (isMac ? '/bin/zsh' : '/bin/bash'),
-    packaged: app.isPackaged
+    packaged: app.isPackaged,
+    version: app.getVersion()
   }))
 
   ipcMain.handle('settings:get', () => settings)

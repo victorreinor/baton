@@ -8,6 +8,7 @@ Terminal em Electron para orquestrar sessões do Claude Code. Interface e textos
 - `npm run dev`: abre com recarga automática.
 - `npm run typecheck`: TypeScript sem emitir.
 - `npm run install:mac`: compila, assina localmente (ad-hoc) e instala em `/Applications/Baton.app`. O app instalado usa as mesmas abas e configurações do `npm start`.
+- `npm run release -- patch|minor|major`: lança uma versão (sobe o package.json, move o "Não lançado" do `CHANGELOG.md` para a versão nova, commit, tag `vX.Y.Z`, push e release no GitHub). Precisa da master limpa e do "Não lançado" preenchido.
 - `npm run icon`: gera `build/icon.icns`, `build/icons/*.png` e `docs/icon.png` a partir de `build/icon.svg`.
 - `BATON_USER_DATA=/tmp/baton-test npx electron . --remote-debugging-port=9334`: segunda instância com dados próprios, para testar sem mexer nas abas do dia a dia.
 

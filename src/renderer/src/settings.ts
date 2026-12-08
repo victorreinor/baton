@@ -123,6 +123,7 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     ['Mostrar ou esconder a barra lateral', isMac ? '⌘B' : 'Ctrl+Shift+B'],
     ['Mostrar ou esconder o editor', isMac ? '⌘E' : 'Ctrl+Shift+E'],
     ['Abrir caminho ou link', 'clique'],
+    ['Buscar no terminal', isMac ? '⌘F' : 'Ctrl+Shift+F'],
     ['Limpar terminal', isMac ? '⌘⇧K' : 'Ctrl+Shift+K'],
     ['Mudar a ordem das abas', 'arrastar'],
     ['Configurações', isMac ? '⌘,' : 'Ctrl+,']
@@ -281,7 +282,9 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     ),
 
     h('h3', {}, 'Atalhos'),
-    h('div', { class: 'shortcuts' }, ...shortcuts.flatMap(([label, keys]) => [h('span', {}, label), h('kbd', {}, keys)]))
+    h('div', { class: 'shortcuts' }, ...shortcuts.flatMap(([label, keys]) => [h('span', {}, label), h('kbd', {}, keys)])),
+
+    h('p', { class: 'settings-version' }, `Baton ${opts.info.version}${opts.info.packaged ? '' : ' (rodando do código)'}`)
   )
 
   const backdrop = h('div', {

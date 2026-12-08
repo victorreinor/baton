@@ -57,6 +57,16 @@ npm run dist:mac     # dist/Baton-<versão>.dmg
 npm run dist:linux   # AppImage e .deb
 ```
 
+### Versões
+
+O que mudou em cada versão fica no [CHANGELOG.md](CHANGELOG.md), e a versão do app aparece no rodapé das configurações. Para lançar uma, escreva as mudanças em **Não lançado** no CHANGELOG e rode:
+
+```sh
+npm run release -- minor   # ou patch (correções) / major
+```
+
+O script sobe a versão, faz o commit e a tag `vX.Y.Z`, manda para o GitHub e cria o release com as notas do CHANGELOG.
+
 ## Ligar o status do Claude
 
 Abra **Configurações** (<kbd>⌘</kbd> <kbd>,</kbd>) e, em **Claude Code**, clique em **Ativar integração** (ou **Atualizar integração**, se você ativou numa versão anterior). Isso adiciona hooks em `~/.claude/settings.json` e passa a sua barra de status por `~/.claude/baton/statusline.sh`, que manda uma cópia do JSON dela para a aba e roda a sua barra original sem mudança. Antes, o arquivo é copiado para `settings.json.baton-backup`. Os hooks de outras ferramentas continuam lá.

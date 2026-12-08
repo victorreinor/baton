@@ -16,7 +16,8 @@
     "postinstall": "electron-builder install-app-deps",
     "dist:mac": "electron-vite build && electron-builder --mac",
     "dist:linux": "electron-vite build && electron-builder --linux",
-    "install:mac": "sh scripts/install-mac.sh"
+    "install:mac": "sh scripts/install-mac.sh",
+    "release": "sh scripts/release.sh"
   },
   "dependencies": {
     "koffi": "^3.4.1",

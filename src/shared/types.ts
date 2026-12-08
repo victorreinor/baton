@@ -107,6 +107,8 @@ export interface PlatformInfo {
   defaultShell: string
   /** App instalado (empacotado): os arquivos dele não mudam com uma compilação nova. */
   packaged: boolean
+  /** Versão do package.json (a mesma do "Sobre o Baton"). */
+  version: string
 }
 
 export interface GitInfo {
