@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+## 0.2.0 (2026-12-08)
+
 Primeira versão marcada. Reúne tudo o que o Baton faz até aqui:
 
 - Busca no terminal (⌘F): marca todas as ocorrências, mostra a contagem, deixa um tracinho na barra de rolagem onde cada uma está e tem opções de maiúsculas, palavra inteira e expressão regular. ⌘G e ⌘⇧G andam entre elas.
