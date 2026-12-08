@@ -389,6 +389,7 @@ function setStatus(id: string, status: ClaudeStatus | null): void {
 
 function notify(t: TabInfo, status: ClaudeStatus): void {
   if (document.hasFocus() && t.id === ws.activeTabId) return
+  api.requestAttention()
   const project = projectOf(t)
   const n = new Notification(`${project?.name ?? ''} · ${tabLabel(t)}`, {
     body: status === 'waiting' ? 'O Claude está esperando você.' : 'O Claude terminou.',

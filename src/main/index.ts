@@ -277,6 +277,14 @@ function registerIpc(): void {
     win.focus()
     if (isMac) app.focus({ steal: true })
   })
+  ipcMain.on('app:attention', () => {
+    if (!win || win.isFocused()) return
+    if (isMac) app.dock?.bounce('informational')
+    else {
+      win.flashFrame(true)
+      win.once('focus', () => win?.flashFrame(false))
+    }
+  })
   ipcMain.on('app:badge', (_e, text: string) => {
     if (isMac) app.dock?.setBadge(text)
     else app.setBadgeCount(Number(text) || 0)

@@ -60,6 +60,7 @@ const api = {
 
   focusWindow: (): void => ipcRenderer.send('app:focus'),
   setBadge: (text: string): void => ipcRenderer.send('app:badge', text),
+  requestAttention: (): void => ipcRenderer.send('app:attention'),
 
   onMenu: (cb: (cmd: MenuCommand) => void): Off => on('menu', cb),
   onClaudeStatus: (cb: (tab: string, status: ClaudeStatus | null) => void): Off => on('claude:status', cb),
