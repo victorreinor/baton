@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="760" viewBox="0 0 1280 760" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+  <title>Ilustração do Baton: barra lateral com abas agrupadas por projeto e o status de cada sessão do Claude, terminal no meio e editor ao lado</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2433"/>
+      <stop offset="0.55" stop-color="#121722"/>
+      <stop offset="1" stop-color="#2a2016"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="0.18" cy="0.2" r="0.5">
+      <stop offset="0" stop-color="#6ea8fe" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#6ea8fe" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowAmber" cx="0.9" cy="0.95" r="0.5">
+      <stop offset="0" stop-color="#f5b544" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#f5b544" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="24" stdDeviation="26" flood-color="#000" flood-opacity="0.55"/>
+    </filter>
+    <clipPath id="win"><rect x="40" y="36" width="1200" height="688" rx="14"/></clipPath>
+  </defs>
+
+  <rect width="1280" height="760" rx="22" fill="url(#bg)"/>
+  <rect width="1280" height="760" rx="22" fill="url(#glowBlue)"/>
+  <rect width="1280" height="760" rx="22" fill="url(#glowAmber)"/>
+
+  <!-- janela -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="36" width="1200" height="688" rx="14" fill="#0b0d10" fill-opacity="0.92"/>
+  </g>
+  <g clip-path="url(#win)">
+    <!-- barra lateral -->
+    <rect x="40" y="36" width="280" height="688" fill="#12151a" fill-opacity="0.85"/>
+    <line x1="320" y1="36" x2="320" y2="724" stroke="#ffffff" stroke-opacity="0.07"/>
+
+    <circle cx="64" cy="60" r="6" fill="#ff5f57"/>
+    <circle cx="84" cy="60" r="6" fill="#febc2e"/>
+    <circle cx="104" cy="60" r="6" fill="#28c840"/>
+
+    <!-- grupo api -->
+    <text x="58" y="106" font-size="11" font-weight="700" fill="#7c8592" letter-spacing="0.8">API</text>
+    <text x="300" y="106" font-size="11" fill="#7c8592" text-anchor="end">2</text>
+
+    <rect x="50" y="116" width="260" height="50" rx="8" fill="#ffffff" fill-opacity="0.085" stroke="#ffffff" stroke-opacity="0.11"/>
+    <text x="64" y="137" font-size="13" fill="#7cc4ff" font-family="Menlo, monospace">✳</text>
+    <text x="86" y="137" font-size="13" font-weight="600" fill="#f3f4f6">Refatorar autenticação</text>
+    <g transform="translate(91 153)" stroke="#6ea8fe" stroke-width="1.6" stroke-linecap="round">
+      <line x1="0" y1="-5" x2="0" y2="-2.5"/>
+      <line x1="3.5" y1="-3.5" x2="1.8" y2="-1.8" stroke-opacity="0.85"/>
+      <line x1="5" y1="0" x2="2.5" y2="0" stroke-opacity="0.7"/>
+      <line x1="3.5" y1="3.5" x2="1.8" y2="1.8" stroke-opacity="0.55"/>
+      <line x1="0" y1="5" x2="0" y2="2.5" stroke-opacity="0.4"/>
+      <line x1="-3.5" y1="3.5" x2="-1.8" y2="1.8" stroke-opacity="0.3"/>
+      <line x1="-5" y1="0" x2="-2.5" y2="0" stroke-opacity="0.2"/>
+      <line x1="-3.5" y1="-3.5" x2="-1.8" y2="-1.8" stroke-opacity="0.12"/>
+    </g>
+    <text x="102" y="157" font-size="11" fill="#6ea8fe">trabalhando · 2m 14s · 34% ctx</text>
+
+    <text x="64" y="189" font-size="13" fill="#7c8592" font-family="Menlo, monospace">✳</text>
+    <text x="86" y="189" font-size="13" font-weight="500" fill="#c2c8d0">Testes de integração</text>
+    <circle cx="91" cy="205" r="3.5" fill="#f5b544"/>
+    <text x="102" y="209" font-size="11" font-weight="700" fill="#f5b544">esperando você · 45s · 61% ctx</text>
+
+    <!-- grupo web -->
+    <text x="58" y="252" font-size="11" font-weight="700" fill="#7c8592" letter-spacing="0.8">WEB</text>
+    <text x="92" y="252" font-size="11" fill="#7c8592" font-family="Menlo, monospace">main</text>
+
+    <text x="64" y="281" font-size="13" fill="#7c8592" font-family="Menlo, monospace">✳</text>
+    <text x="86" y="281" font-size="13" font-weight="500" fill="#c2c8d0">Página de preços</text>
+    <path d="M87 297 l3 3 l6 -6" fill="none" stroke="#4fd18b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="102" y="301" font-size="11" fill="#4fd18b">terminou · 6m 02s · 22% ctx</text>
+
+    <!-- grupo infra -->
+    <text x="58" y="344" font-size="11" font-weight="700" fill="#7c8592" letter-spacing="0.8">INFRA</text>
+    <text x="104" y="344" font-size="11" fill="#7c8592" font-family="Menlo, monospace">deploy-v2</text>
+
+    <text x="64" y="373" font-size="13" fill="#7c8592" font-family="Menlo, monospace">&gt;_</text>
+    <text x="86" y="373" font-size="13" font-weight="500" fill="#c2c8d0">zsh</text>
+    <text x="86" y="393" font-size="11" fill="#7c8592" font-family="Menlo, monospace">~/code/infra</text>
+
+    <!-- rodapé: cotas -->
+    <line x1="40" y1="662" x2="320" y2="662" stroke="#ffffff" stroke-opacity="0.07"/>
+    <text x="58" y="686" font-size="11" fill="#7c8592">5 horas</text>
+    <rect x="110" y="680" width="120" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.08"/>
+    <rect x="110" y="680" width="50" height="5" rx="2.5" fill="#6ea8fe"/>
+    <text x="300" y="686" font-size="11" fill="#9aa3ae" text-anchor="end">42%</text>
+    <text x="58" y="706" font-size="11" fill="#7c8592">7 dias</text>
+    <rect x="110" y="700" width="120" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.08"/>
+    <rect x="110" y="700" width="22" height="5" rx="2.5" fill="#6ea8fe"/>
+    <text x="300" y="706" font-size="11" fill="#9aa3ae" text-anchor="end">18%</text>
+
+    <!-- cabeçalho -->
+    <text x="344" y="74" font-size="14" fill="#7c8592">api /</text>
+    <text x="384" y="74" font-size="17" font-weight="700" fill="#f3f4f6">Refatorar autenticação</text>
+    <rect x="590" y="58" width="92" height="22" rx="11" fill="#6ea8fe" fill-opacity="0.14"/>
+    <text x="636" y="73" font-size="11" font-weight="600" fill="#6ea8fe" text-anchor="middle">trabalhando</text>
+    <text x="344" y="96" font-size="11" fill="#7c8592" font-family="Menlo, monospace">~/code/api  ·  feat/auth  ·  zsh</text>
+
+    <rect x="884" y="60" width="62" height="22" rx="6" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.08"/>
+    <text x="915" y="75" font-size="11" fill="#9aa3ae" text-anchor="middle">Opus</text>
+    <rect x="952" y="60" width="62" height="22" rx="6" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.08"/>
+    <text x="983" y="75" font-size="11" fill="#9aa3ae" text-anchor="middle">high</text>
+    <rect x="1020" y="60" width="78" height="22" rx="6" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.08"/>
+    <text x="1059" y="75" font-size="11" fill="#9aa3ae" text-anchor="middle">34% ctx</text>
+    <g fill="none" stroke="#9aa3ae" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="1124" y="63" width="16" height="15" rx="3"/>
+      <line x1="1132" y1="63" x2="1132" y2="78"/>
+      <circle cx="1170" cy="70.5" r="6"/>
+      <circle cx="1170" cy="70.5" r="2"/>
+    </g>
+    <line x1="320" y1="116" x2="1240" y2="116" stroke="#ffffff" stroke-opacity="0.07"/>
+
+    <!-- terminal -->
+    <g font-family="'SF Mono', Menlo, Consolas, monospace" font-size="13">
+      <text x="344" y="150" fill="#9aa3ae">&gt; troca o login por sessão com cookie httpOnly</text>
+
+      <text x="344" y="186" fill="#e6e8eb"><tspan fill="#4fd18b">●</tspan> Vou criar o módulo de sessão e ajustar o middleware.</text>
+
+      <text x="344" y="220" fill="#e6e8eb"><tspan fill="#4fd18b">●</tspan> Update(<tspan fill="#7cc4ff" text-decoration="underline">src/auth/session.ts:43</tspan>)</text>
+      <text x="364" y="242" fill="#7c8592">⎿  Updated with 18 additions and 4 removals</text>
+
+      <text x="344" y="276" fill="#e6e8eb"><tspan fill="#4fd18b">●</tspan> Update(<tspan fill="#7cc4ff">src/middleware/auth.ts</tspan>)</text>
+      <text x="364" y="298" fill="#7c8592">⎿  Updated with 6 additions and 9 removals</text>
+
+      <text x="344" y="332" fill="#e6e8eb"><tspan fill="#4fd18b">●</tspan> Bash(npm test -- auth)</text>
+      <text x="364" y="354" fill="#7c8592">⎿  PASS  test/auth/session.test.ts</text>
+      <text x="385" y="374" fill="#7c8592">PASS  test/middleware/auth.test.ts</text>
+      <text x="385" y="394" fill="#7c8592">Tests: 24 passed, 24 total</text>
+
+      <text x="344" y="430" fill="#6ea8fe">✶ Revisando os testes de expiração… <tspan fill="#7c8592">(2m 14s)</tspan></text>
+    </g>
+
+    <!-- editor -->
+    <rect x="800" y="117" width="440" height="607" fill="#12151a" fill-opacity="0.7"/>
+    <line x1="800" y1="117" x2="800" y2="724" stroke="#ffffff" stroke-opacity="0.07"/>
+    <rect x="800" y="117" width="440" height="36" fill="#ffffff" fill-opacity="0.03"/>
+    <text x="820" y="140" font-size="12" font-weight="600" fill="#e6e8eb">session.ts</text>
+    <text x="890" y="140" font-size="11" fill="#7c8592" font-family="Menlo, monospace">src/auth</text>
+    <line x1="800" y1="153" x2="1240" y2="153" stroke="#ffffff" stroke-opacity="0.07"/>
+
+    <rect x="800" y="367" width="440" height="21" fill="#6ea8fe" fill-opacity="0.13"/>
+    <rect x="800" y="367" width="2" height="21" fill="#6ea8fe"/>
+    <g font-family="'SF Mono', Menlo, Consolas, monospace" font-size="12" xml:space="preserve">
+      <g fill="#4b525c" text-anchor="end">
+        <text x="836" y="182">33</text>
+        <text x="836" y="202">34</text>
+        <text x="836" y="222">35</text>
+        <text x="836" y="242">36</text>
+        <text x="836" y="262">37</text>
+        <text x="836" y="282">38</text>
+        <text x="836" y="302">39</text>
+        <text x="836" y="322">40</text>
+        <text x="836" y="342">41</text>
+        <text x="836" y="362">42</text>
+        <text x="836" y="382" fill="#9aa3ae">43</text>
+        <text x="836" y="402">44</text>
+        <text x="836" y="422">45</text>
+        <text x="836" y="442">46</text>
+        <text x="836" y="462">47</text>
+        <text x="836" y="482">48</text>
+        <text x="836" y="502">49</text>
+        <text x="836" y="522">50</text>
+        <text x="836" y="542">51</text>
+      </g>
+      <text x="852" y="182"><tspan fill="#c792ea">import</tspan><tspan fill="#e6e8eb"> { cookies } </tspan><tspan fill="#c792ea">from</tspan><tspan fill="#c3e88d"> './http'</tspan></text>
+      <text x="852" y="222"><tspan fill="#c792ea">const</tspan><tspan fill="#e6e8eb"> MAX_AGE = </tspan><tspan fill="#f78c6c">60</tspan><tspan fill="#e6e8eb"> * </tspan><tspan fill="#f78c6c">60</tspan><tspan fill="#e6e8eb"> * </tspan><tspan fill="#f78c6c">8</tspan></text>
+      <text x="852" y="262"><tspan fill="#c792ea">export async function</tspan><tspan fill="#82aaff"> createSession</tspan><tspan fill="#e6e8eb">(user) {</tspan></text>
+      <text x="852" y="282"><tspan fill="#c792ea">  const</tspan><tspan fill="#e6e8eb"> id = </tspan><tspan fill="#82aaff">randomId</tspan><tspan fill="#e6e8eb">()</tspan></text>
+      <text x="852" y="302"><tspan fill="#c792ea">  await</tspan><tspan fill="#e6e8eb"> store.</tspan><tspan fill="#82aaff">set</tspan><tspan fill="#e6e8eb">(id, user.id, MAX_AGE)</tspan></text>
+      <text x="852" y="322"><tspan fill="#c792ea">  return</tspan><tspan fill="#e6e8eb"> id</tspan></text>
+      <text x="852" y="342"><tspan fill="#e6e8eb">}</tspan></text>
+      <text x="852" y="382"><tspan fill="#c792ea">export function</tspan><tspan fill="#82aaff"> setSessionCookie</tspan><tspan fill="#e6e8eb">(res, id) {</tspan></text>
+      <text x="852" y="402"><tspan fill="#e6e8eb">  cookies.</tspan><tspan fill="#82aaff">set</tspan><tspan fill="#e6e8eb">(res, </tspan><tspan fill="#c3e88d">'sid'</tspan><tspan fill="#e6e8eb">, id, {</tspan></text>
+      <text x="852" y="422"><tspan fill="#e6e8eb">    httpOnly: </tspan><tspan fill="#f78c6c">true</tspan><tspan fill="#e6e8eb">,</tspan></text>
+      <text x="852" y="442"><tspan fill="#e6e8eb">    sameSite: </tspan><tspan fill="#c3e88d">'lax'</tspan><tspan fill="#e6e8eb">,</tspan></text>
+      <text x="852" y="462"><tspan fill="#e6e8eb">    maxAge: MAX_AGE</tspan></text>
+      <text x="852" y="482"><tspan fill="#e6e8eb">  })</tspan></text>
+      <text x="852" y="502"><tspan fill="#e6e8eb">}</tspan></text>
+    </g>
+  </g>
+  <rect x="40.5" y="36.5" width="1199" height="687" rx="14" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+</svg>
