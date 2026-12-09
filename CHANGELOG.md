@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+## 0.3.1 (2026-12-09)
+
 - Foco entre painéis passa a ser ⌘⌥← e ⌘⌥→ (era ⌘< e ⌘>, que não funcionava no teclado brasileiro e se confundia com atalhos do terminal e do editor).
 
 ## 0.3.0 (2026-12-09)
