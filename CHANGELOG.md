@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Foco entre painéis passa a ser ⌘⌥← e ⌘⌥→ (era ⌘< e ⌘>, que não funcionava no teclado brasileiro e se confundia com atalhos do terminal e do editor).
+
 ## 0.3.0 (2026-12-09)
 
 - Abas fechadas (⌘⌥T): o Baton guarda as últimas 20 abas fechadas, com a pasta, o nome e a conversa do Claude. Reabrir volta na mesma pasta e, se o Claude estava aberto, na mesma conversa (`claude --resume`).

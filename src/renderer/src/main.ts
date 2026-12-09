@@ -316,7 +316,7 @@ function openClosedTabs(): void {
 
 const EDITOR = 'editor'
 
-/** ⌘< e ⌘>: passa o foco entre os painéis na tela (os dois lados da divisão e o editor), dando a volta. */
+/** ⌘⌥← e ⌘⌥→: passa o foco entre os painéis na tela (os dois lados da divisão e o editor), dando a volta. */
 function cyclePane(delta: number): void {
   const split = validSplit()
   const panes = split ? [split.a, split.b] : ws.activeTabId ? [ws.activeTabId] : []
@@ -593,8 +593,8 @@ function openMainPalette(): void {
     ['Reabrir aba fechada…', 'history', k('⌘⌥T', ''), openClosedTabs, 'histórico abas fechadas desfazer'],
     ['Ir para a próxima sessão esperando você', 'jump', k('⌘J', 'Ctrl+Shift+J'), nextWaiting],
     [split ? 'Juntar a tela (uma aba só)' : 'Dividir tela', 'split', k('⌘D', 'Ctrl+Shift+D'), () => void toggleSplit()],
-    ['Focar o painel à direita', 'jump', k('⌘>', 'Ctrl+Shift+.'), () => cyclePane(1), 'próximo painel foco editor terminal'],
-    ['Focar o painel à esquerda', 'jump', k('⌘<', 'Ctrl+Shift+,'), () => cyclePane(-1), 'painel anterior foco editor terminal'],
+    ['Focar o painel à esquerda', 'jump', k('⌘⌥←', 'Ctrl+Alt+←'), () => cyclePane(-1), 'painel anterior foco editor terminal'],
+    ['Focar o painel à direita', 'jump', k('⌘⌥→', 'Ctrl+Alt+→'), () => cyclePane(1), 'próximo painel foco editor terminal'],
     [ws.sidebarHidden ? 'Mostrar a barra lateral' : 'Esconder a barra lateral', 'sidebar', k('⌘B', 'Ctrl+Shift+B'), toggleSidebar, 'recolher menu lateral abas'],
     [editor.visible ? 'Esconder o editor' : 'Mostrar o editor', 'editor', k('⌘E', 'Ctrl+Shift+E'), () => editor.toggle()],
     ['Abrir pasta numa aba nova…', 'folder', k('⌘⇧O', 'Ctrl+Shift+O'), () => void openFolder()],
@@ -1328,7 +1328,7 @@ async function init(): Promise<void> {
   document.body.classList.add(`platform-${info.platform}`)
   applySettings()
 
-  editor = new EditorPane($('editor'), $('splitter'), info.home, () => renderHeader(), cyclePane)
+  editor = new EditorPane($('editor'), $('splitter'), info.home, () => renderHeader())
   editor.setWidth(ws.editorWidth)
   $('editor').addEventListener('resized', (e) => {
     ws.editorWidth = Math.round((e as CustomEvent<number>).detail)
@@ -1365,6 +1365,20 @@ async function init(): Promise<void> {
   })
   api.onSettingsChanged((s) => (settings = s))
   api.onMenu(handleMenu)
+  // ⌘⌥← e ⌘⌥→ (Ctrl+Alt no Linux): a janela trata antes do terminal e do editor, sem depender do menu.
+  // Nem o shell nem o Monaco usam essa combinação (o Monaco só com Shift junto).
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const mod = isMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+      const delta = e.code === 'ArrowRight' ? 1 : e.code === 'ArrowLeft' ? -1 : 0
+      if (!mod || !e.altKey || e.shiftKey || !delta) return
+      e.preventDefault()
+      e.stopPropagation()
+      handleMenu(delta > 0 ? 'focus-next-pane' : 'focus-prev-pane')
+    },
+    true
+  )
 
   // Abas salvas reabrem na última pasta; versões antigas só guardavam o projeto.
   for (const t of ws.tabs) t.cwd ??= ws.projects.find((p) => p.id === t.projectId)?.path

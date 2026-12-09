@@ -77,7 +77,7 @@ E continua sendo o seu terminal: o mesmo `zsh`, o mesmo tema, os mesmos aliases.
 - **Agrupadas sozinhas.** Cada aba fica no grupo do repositório git em que está, com a branch ao lado: deu `cd mordor-2`, ela passa para o grupo **mordor-2**. Fora de um repositório, o grupo é a própria pasta. Grupo sem abas some.
 - **Paleta de comandos** (<kbd>⌘K</kbd>). Digite parte do nome de uma aba, de um grupo ou de uma ação e pule direto para ela.
 - **Tela dividida** (<kbd>⌘D</kbd>). Duas abas lado a lado; clicar num lado o torna o ativo. Arrastar uma aba da barra lateral para o terminal também abre as duas lado a lado.
-- **Foco entre painéis** (<kbd>⌘<</kbd> e <kbd>⌘></kbd>). Passa o teclado entre os lados da tela dividida e o editor, dando a volta: mexeu no arquivo, <kbd>⌘<</kbd> volta ao terminal sem tocar no mouse.
+- **Foco entre painéis** (<kbd>⌘⌥←</kbd> e <kbd>⌘⌥→</kbd>). Passa o teclado entre os lados da tela dividida e o editor, dando a volta: mexeu no arquivo, <kbd>⌘⌥←</kbd> volta ao terminal sem tocar no mouse.
 - **Abas fechadas** (<kbd>⌘⌥T</kbd>). Fechou sem querer? As últimas 20 abas fechadas ficam guardadas com a pasta, o nome e a conversa do Claude; reabrir volta na mesma pasta e na mesma conversa.
 - **Arrastar para reordenar** abas dentro de um grupo e os próprios grupos.
 - **Abas restauradas.** Ao reabrir o app, as abas voltam como estavam, cada uma na última pasta em que estava. Uma aba nova (<kbd>⌘T</kbd>) abre na mesma pasta da aba atual.
@@ -150,7 +150,7 @@ Os que você vai usar o tempo todo:
 | Próxima sessão esperando você | <kbd>⌘J</kbd> | <kbd>Ctrl+Shift+J</kbd> |
 | Retomar conversa do Claude | <kbd>⌘⇧T</kbd> | <kbd>Ctrl+Shift+Alt+T</kbd> |
 | Dividir ou juntar a tela | <kbd>⌘D</kbd> | <kbd>Ctrl+Shift+D</kbd> |
-| Focar o painel à esquerda / à direita | <kbd>⌘<</kbd> / <kbd>⌘></kbd> | <kbd>Ctrl+Shift+,</kbd> / <kbd>Ctrl+Shift+.</kbd> |
+| Focar o painel à esquerda / à direita | <kbd>⌘⌥←</kbd> / <kbd>⌘⌥→</kbd> | <kbd>Ctrl+Alt+←</kbd> / <kbd>Ctrl+Alt+→</kbd> |
 | Buscar no terminal (ou no editor, com o foco nele) | <kbd>⌘F</kbd> | <kbd>Ctrl+Shift+F</kbd> |
 
 <details>
