@@ -4,6 +4,9 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Abas fechadas (⌘⌥T): o Baton guarda as últimas 20 abas fechadas, com a pasta, o nome e a conversa do Claude. Reabrir volta na mesma pasta e, se o Claude estava aberto, na mesma conversa (`claude --resume`).
+- Foco entre painéis (⌘< e ⌘>): passa o teclado entre os dois lados da tela dividida e o editor, dando a volta, inclusive de dentro do editor.
+
 ## 0.2.0 (2026-12-08)
 
 Primeira versão marcada. Reúne tudo o que o Baton faz até aqui:

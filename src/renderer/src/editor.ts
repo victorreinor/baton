@@ -45,7 +45,9 @@ export class EditorPane {
     private root: HTMLElement,
     private splitter: HTMLElement,
     private home: string,
-    private onVisibility: (visible: boolean) => void
+    private onVisibility: (visible: boolean) => void,
+    /** ⌘< e ⌘>: o Monaco usa essas teclas para outra coisa; aqui elas passam o foco ao painel vizinho. */
+    private onCyclePane: (delta: number) => void
   ) {
     this.tabsEl = h('div', { class: 'editor-tablist', role: 'tablist' })
     this.pathEl = h('div', { class: 'editor-path mono' })
@@ -79,6 +81,10 @@ export class EditorPane {
   /** O foco do teclado está no editor (aí o ⌘W fecha o arquivo, não a aba do terminal). */
   get focused(): boolean {
     return this.visible && this.root.contains(document.activeElement)
+  }
+
+  focus(): void {
+    this.editor?.focus()
   }
 
   async closeActive(): Promise<void> {
@@ -194,6 +200,8 @@ export class EditorPane {
       detectIndentation: true
     })
     this.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void this.save())
+    this.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Period, () => this.onCyclePane(1))
+    this.editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Comma, () => this.onCyclePane(-1))
     this.editor.onDidChangeCursorPosition(() => this.renderFoot())
   }
 

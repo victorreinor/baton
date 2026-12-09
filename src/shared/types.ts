@@ -73,6 +73,20 @@ export interface Workspace {
   sidebarHidden?: boolean
   /** Duas abas lado a lado: a da esquerda e a da direita. */
   split?: { a: string; b: string }
+  /** Abas fechadas, da mais recente para a mais antiga, para reabrir. */
+  closedTabs?: ClosedTab[]
+}
+
+/** Uma aba fechada: a pasta, o nome e a conversa do Claude que estava aberta nela. */
+export interface ClosedTab {
+  cwd: string
+  title: string
+  customName?: string
+  /** Conversa do Claude da aba: reabre com `claude --resume`. */
+  sessionId?: string
+  /** O Claude rodava na aba, mas a conversa não era conhecida (integração desligada): reabre com `claude --continue`. */
+  claude?: boolean
+  closedAt: number
 }
 
 /** O que a barra de status do Claude Code sabe da sessão de uma aba. */
@@ -156,4 +170,7 @@ export type MenuCommand =
   | 'next-waiting'
   | 'split'
   | 'resume'
+  | 'closed-tabs'
+  | 'focus-next-pane'
+  | 'focus-prev-pane'
   | `tab-${number}`

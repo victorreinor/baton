@@ -39,6 +39,7 @@ export function buildMenu(win: BrowserWindow): void {
       submenu: [
         { label: 'Nova aba', accelerator: key('Cmd+T', 'Ctrl+Shift+T'), click: send('new-tab') },
         { label: 'Retomar sessão do Claude…', accelerator: key('Cmd+Shift+T', 'Ctrl+Shift+Alt+T'), click: send('resume') },
+        { label: 'Abas fechadas…', accelerator: isMac ? 'Cmd+Alt+T' : undefined, click: send('closed-tabs') },
         { label: 'Abrir pasta…', accelerator: key('Cmd+Shift+O', 'Ctrl+Shift+O'), click: send('new-project') },
         { type: 'separator' },
         { label: 'Renomear aba', accelerator: key('Cmd+Shift+R', 'Ctrl+Shift+R'), click: send('rename-tab') },
@@ -75,6 +76,8 @@ export function buildMenu(win: BrowserWindow): void {
       submenu: [
         { label: 'Paleta de comandos…', accelerator: key('Cmd+K', 'Ctrl+Shift+P'), click: send('palette') },
         { label: 'Dividir tela', accelerator: key('Cmd+D', 'Ctrl+Shift+D'), click: send('split') },
+        { label: 'Focar o painel à direita', accelerator: 'CmdOrCtrl+Shift+.', click: send('focus-next-pane') },
+        { label: 'Focar o painel à esquerda', accelerator: 'CmdOrCtrl+Shift+,', click: send('focus-prev-pane') },
         { type: 'separator' },
         { label: 'Mostrar ou esconder a barra lateral', accelerator: key('Cmd+B', 'Ctrl+Shift+B'), click: send('toggle-sidebar') },
         { label: 'Mostrar ou esconder o editor', accelerator: key('Cmd+E', 'Ctrl+Shift+E'), click: send('toggle-editor') },

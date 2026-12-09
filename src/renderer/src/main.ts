@@ -1,5 +1,5 @@
 import './styles.css'
-import type { ClaudeInfo, ClaudeStatus, GitInfo, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
+import type { ClaudeInfo, ClaudeStatus, ClosedTab, GitInfo, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
 import { h, icon } from './dom'
 import { EditorPane, loadMonaco } from './editor'
 import { closeSettings, isSettingsOpen, openSettings } from './settings'
@@ -176,14 +176,16 @@ function activate(id: string): void {
  * Abre uma aba numa pasta. Sem pasta: a do + do grupo, senão a pasta atual da aba ativa
  * (como no iTerm), senão a pasta pessoal. O grupo é o repositório git dessa pasta.
  */
-async function newTab(opts: { cwd?: string; projectId?: string; command?: string; activate?: boolean } = {}): Promise<TabInfo> {
+async function newTab(
+  opts: { cwd?: string; projectId?: string; command?: string; customName?: string; activate?: boolean } = {}
+): Promise<TabInfo> {
   const active = activeTab()
   const cwd =
     opts.cwd ??
     ws.projects.find((p) => p.id === opts.projectId)?.path ??
     (active ? (rt.get(active.id)?.cwd ?? active.cwd) : undefined) ??
     info.home
-  const t: TabInfo = { id: uid(), projectId: '', cwd }
+  const t: TabInfo = { id: uid(), projectId: '', cwd, customName: opts.customName }
   await placeTab(t, cwd)
   ws.tabs.push(t)
   if (opts.command) viewFor(t).queueInput(opts.command + '\r')
@@ -241,8 +243,90 @@ function removeTab(id: string): void {
 }
 
 function closeTab(id: string): void {
+  rememberClosed(id)
   api.kill(id)
   removeTab(id)
+}
+
+const MAX_CLOSED = 20
+
+/** Guarda a aba fechada (pasta, nome e conversa do Claude) para poder reabrir depois. */
+function rememberClosed(id: string): void {
+  const t = tabById(id)
+  if (!t) return
+  const r = rt.get(id)
+  const claude = isClaude(id)
+  const sessionId = claude ? r?.info?.sessionId : undefined
+  const entry: ClosedTab = {
+    cwd: r?.cwd ?? t.cwd ?? projectOf(t)?.path ?? info.home,
+    title: tabLabel(t),
+    customName: t.customName,
+    sessionId,
+    claude: claude && !sessionId ? true : undefined,
+    closedAt: Date.now()
+  }
+  // A mesma conversa fechada de novo não aparece duas vezes.
+  const rest = (ws.closedTabs ?? []).filter((c) => !sessionId || c.sessionId !== sessionId)
+  ws.closedTabs = [entry, ...rest].slice(0, MAX_CLOSED)
+}
+
+/** Reabre na mesma pasta e, se o Claude estava aberto, na mesma conversa. Sai do histórico, como no navegador. */
+function reopenClosed(c: ClosedTab): void {
+  ws.closedTabs = ws.closedTabs?.filter((x) => x !== c)
+  const open = c.sessionId ? ws.tabs.find((t) => rt.get(t.id)?.info?.sessionId === c.sessionId) : undefined
+  if (open) return activate(open.id)
+  const command = c.sessionId ? `claude --resume ${c.sessionId}` : c.claude ? 'claude --continue' : undefined
+  void newTab({ cwd: c.cwd, command, customName: c.customName })
+}
+
+/** ⌘⌥T: as abas fechadas, da mais recente para a mais antiga; Enter reabre a última. */
+function openClosedTabs(): void {
+  const closed = ws.closedTabs ?? []
+  const items: PaletteItem[] = closed.map((c, i) => {
+    const claude = !!(c.sessionId || c.claude)
+    return {
+      id: `closed:${i}:${c.closedAt}`,
+      section: 'Abas fechadas',
+      title: c.title,
+      subtitle: [`fechada ${ago(c.closedAt)}`, tilde(c.cwd), claude ? 'reabre a conversa do Claude' : undefined].filter(Boolean).join(' · '),
+      icon: claude ? 'claude' : 'shell',
+      keywords: `reabrir ${c.sessionId ?? ''}`,
+      run: () => reopenClosed(c)
+    }
+  })
+  if (closed.length)
+    items.push({
+      id: 'closed:clear',
+      section: 'Ações',
+      title: 'Limpar o histórico de abas fechadas',
+      icon: 'close',
+      run: () => {
+        ws.closedTabs = []
+        save()
+        activeView()?.focus()
+      }
+    })
+  openPalette(paletteRoot(), {
+    placeholder: 'Reabrir aba fechada…',
+    items,
+    empty: 'Nenhuma aba fechada ainda.',
+    onClose: () => activeView()?.focus()
+  })
+}
+
+const EDITOR = 'editor'
+
+/** ⌘< e ⌘>: passa o foco entre os painéis na tela (os dois lados da divisão e o editor), dando a volta. */
+function cyclePane(delta: number): void {
+  const split = validSplit()
+  const panes = split ? [split.a, split.b] : ws.activeTabId ? [ws.activeTabId] : []
+  if (editor.visible && editor.hasFiles) panes.push(EDITOR)
+  if (panes.length < 2) return
+  const cur = editor.focused ? EDITOR : (ws.activeTabId ?? '')
+  const next = panes[(panes.indexOf(cur) + delta + panes.length) % panes.length]
+  // No terminal, o foco dispara o onFocus da aba, que a torna a ativa na tela dividida.
+  if (next === EDITOR) editor.focus()
+  else views.get(next)?.focus()
 }
 
 /** Fechar pelo ⌘W, pelo × ou pelo menu: pergunta antes, se a configuração pedir. */
@@ -506,8 +590,11 @@ function openMainPalette(): void {
     ['Nova aba', 'plus', k('⌘T', 'Ctrl+Shift+T'), () => void newTab()],
     ['Nova sessão do Claude', 'claude', undefined, () => void newTab({ command: 'claude' }), 'claude code iniciar'],
     ['Retomar sessão do Claude…', 'history', k('⌘⇧T', 'Ctrl+Shift+Alt+T'), () => openResume(), 'resume conversa antiga'],
+    ['Reabrir aba fechada…', 'history', k('⌘⌥T', ''), openClosedTabs, 'histórico abas fechadas desfazer'],
     ['Ir para a próxima sessão esperando você', 'jump', k('⌘J', 'Ctrl+Shift+J'), nextWaiting],
     [split ? 'Juntar a tela (uma aba só)' : 'Dividir tela', 'split', k('⌘D', 'Ctrl+Shift+D'), () => void toggleSplit()],
+    ['Focar o painel à direita', 'jump', k('⌘>', 'Ctrl+Shift+.'), () => cyclePane(1), 'próximo painel foco editor terminal'],
+    ['Focar o painel à esquerda', 'jump', k('⌘<', 'Ctrl+Shift+,'), () => cyclePane(-1), 'painel anterior foco editor terminal'],
     [ws.sidebarHidden ? 'Mostrar a barra lateral' : 'Esconder a barra lateral', 'sidebar', k('⌘B', 'Ctrl+Shift+B'), toggleSidebar, 'recolher menu lateral abas'],
     [editor.visible ? 'Esconder o editor' : 'Mostrar o editor', 'editor', k('⌘E', 'Ctrl+Shift+E'), () => editor.toggle()],
     ['Abrir pasta numa aba nova…', 'folder', k('⌘⇧O', 'Ctrl+Shift+O'), () => void openFolder()],
@@ -521,7 +608,7 @@ function openMainPalette(): void {
     ['Fechar aba', 'close', k('⌘W', 'Ctrl+Shift+W'), () => ws.activeTabId && void requestCloseTab(ws.activeTabId)]
   ]
   for (const [title, ic, hint, run, keywords] of actions)
-    items.push({ id: `act:${title}`, section: 'Ações', title, icon: ic, hint, run, keywords })
+    items.push({ id: `act:${title}`, section: 'Ações', title, icon: ic, hint: hint || undefined, run, keywords })
 
   for (const p of ws.projects) {
     const first = ws.tabs.find((t) => t.projectId === p.id)
@@ -1155,6 +1242,12 @@ function handleMenu(cmd: MenuCommand): void {
       return void toggleSplit()
     case 'resume':
       return openResume()
+    case 'closed-tabs':
+      return openClosedTabs()
+    case 'focus-next-pane':
+      return cyclePane(1)
+    case 'focus-prev-pane':
+      return cyclePane(-1)
     case 'new-tab':
       return void newTab()
     case 'close-tab':
@@ -1235,7 +1328,7 @@ async function init(): Promise<void> {
   document.body.classList.add(`platform-${info.platform}`)
   applySettings()
 
-  editor = new EditorPane($('editor'), $('splitter'), info.home, () => renderHeader())
+  editor = new EditorPane($('editor'), $('splitter'), info.home, () => renderHeader(), cyclePane)
   editor.setWidth(ws.editorWidth)
   $('editor').addEventListener('resized', (e) => {
     ws.editorWidth = Math.round((e as CustomEvent<number>).detail)
