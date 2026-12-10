@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+## 0.4.0 (2026-12-10)
+
 - Imagens (PNG, JPG, GIF, WebP, AVIF, BMP, ICO) abrem no painel do editor, com o tamanho em pixels no rodapé e atualização quando o arquivo muda no disco.
 - PDF, vídeo, áudio, HEIC/TIFF e documentos do Office/iWork abrem no app padrão do sistema ao clicar no caminho.
 
