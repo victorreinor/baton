@@ -1,9 +1,51 @@
 import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { extname, isAbsolute, join, resolve } from 'node:path'
 import type { OpenedFile, ResolvedPath } from '@shared/types'
 
 const MAX_SIZE = 50 * 1024 * 1024
+
+/** Imagens que o Chromium desenha: aparecem no painel do editor. */
+const IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon'
+}
+
+/**
+ * Documentos e mídia que vão para o app padrão do sistema. É uma lista fechada de propósito:
+ * abrir qualquer binário no app padrão executaria programas ao clicar no caminho.
+ */
+const OPEN_OUTSIDE = new Set([
+  'pdf',
+  'heic',
+  'tif',
+  'tiff',
+  'mp4',
+  'mov',
+  'm4v',
+  'webm',
+  'mp3',
+  'm4a',
+  'wav',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'ppt',
+  'pptx',
+  'odt',
+  'ods',
+  'odp',
+  'pages',
+  'numbers',
+  'key'
+])
 
 /** "src/app.ts:42:7" → caminho + linha + coluna. */
 function split(raw: string): ResolvedPath {
@@ -33,12 +75,17 @@ export function resolvePaths(candidates: string[], bases: string[]): (ResolvedPa
   })
 }
 
-export function readTextFile(path: string): OpenedFile {
+/** Lê um arquivo para o painel do editor. Para `external`, quem chama abre no app padrão. */
+export function readFile(path: string): OpenedFile {
+  const ext = extname(path).slice(1).toLowerCase()
+  if (OPEN_OUTSIDE.has(ext)) return { path, kind: 'external', content: '' }
   const size = statSync(path).size
   if (size > MAX_SIZE) throw new Error(`O arquivo tem ${(size / 1024 / 1024).toFixed(0)} MB; o limite é 50 MB.`)
   const buf = readFileSync(path)
-  if (buf.subarray(0, 8000).includes(0)) throw new Error('Parece um arquivo binário; não dá para abrir no editor.')
-  return { path, content: buf.toString('utf8') }
+  const mime = IMAGE_TYPES[ext]
+  if (mime) return { path, kind: 'image', content: `data:${mime};base64,${buf.toString('base64')}` }
+  if (buf.subarray(0, 8000).includes(0)) throw new Error('Parece um arquivo binário; o Baton abre texto, imagens, PDF, vídeo, áudio e documentos do Office.')
+  return { path, kind: 'text', content: buf.toString('utf8') }
 }
 
 export function writeTextFile(path: string, content: string): void {

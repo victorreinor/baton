@@ -13,7 +13,7 @@ import {
   type Settings,
   type Workspace
 } from '@shared/types'
-import { FileWatcher, readTextFile, resolvePaths, writeTextFile } from './files'
+import { FileWatcher, readFile, resolvePaths, writeTextFile } from './files'
 import { installHooks, integrationState, startHookServer, uninstallHooks, type HookServer } from './hooks'
 import { listSessions } from './sessions'
 import { setBlurRadius } from './blur'
@@ -234,8 +234,13 @@ function registerIpc(): void {
   ipcMain.handle('git:info', (_e, cwd: string) => gitInfo(cwd))
 
   ipcMain.handle('fs:resolve', (_e, candidates: string[], bases: string[]) => resolvePaths(candidates, bases))
-  ipcMain.handle('fs:read', (_e, path: string) => {
-    const file = readTextFile(path)
+  ipcMain.handle('fs:read', async (_e, path: string) => {
+    const file = readFile(path)
+    if (file.kind === 'external') {
+      const err = await shell.openPath(path)
+      if (err) throw new Error(err)
+      return file
+    }
     watcher.watch(path)
     return file
   })

@@ -1,16 +1,29 @@
 import type * as Monaco from 'monaco-editor'
+import type { OpenedFile } from '@shared/types'
 import { h, icon } from './dom'
 import { isLightTheme } from './terminal'
 
 type MonacoNs = typeof Monaco
 
-interface OpenFile {
+interface TextFile {
+  kind: 'text'
   path: string
   model: Monaco.editor.ITextModel
   savedVersion: number
   viewState: Monaco.editor.ICodeEditorViewState | null
   changedOnDisk: boolean
 }
+
+interface ImageFile {
+  kind: 'image'
+  path: string
+  /** data URL */
+  src: string
+  width?: number
+  height?: number
+}
+
+type OpenFile = TextFile | ImageFile
 
 let monacoPromise: Promise<MonacoNs> | null = null
 
@@ -36,6 +49,8 @@ export class EditorPane {
   private highlight?: Monaco.editor.IEditorDecorationsCollection
   private highlightTimer?: number
   private host: HTMLDivElement
+  private imageEl: HTMLDivElement
+  private imgEl: HTMLImageElement
   private tabsEl: HTMLDivElement
   private pathEl: HTMLDivElement
   private footEl: HTMLDivElement
@@ -50,6 +65,15 @@ export class EditorPane {
     this.tabsEl = h('div', { class: 'editor-tablist', role: 'tablist' })
     this.pathEl = h('div', { class: 'editor-path mono' })
     this.host = h('div', { class: 'editor-host' })
+    this.imgEl = h('img', { alt: '' })
+    this.imgEl.addEventListener('load', () => {
+      const f = this.active
+      if (f?.kind !== 'image') return
+      f.width = this.imgEl.naturalWidth
+      f.height = this.imgEl.naturalHeight
+      this.renderFoot()
+    })
+    this.imageEl = h('div', { class: 'editor-image', tabindex: '-1', hidden: true }, this.imgEl)
     this.errorEl = h('div', { class: 'editor-error', hidden: true })
     this.footEl = h('div', { class: 'editor-foot' })
     root.append(
@@ -62,6 +86,7 @@ export class EditorPane {
       this.pathEl,
       this.errorEl,
       this.host,
+      this.imageEl,
       this.footEl
     )
     window.baton.onFileChanged((path) => void this.reloadFromDisk(path))
@@ -82,7 +107,8 @@ export class EditorPane {
   }
 
   focus(): void {
-    this.editor?.focus()
+    if (this.active?.kind === 'image') this.imageEl.focus()
+    else this.editor?.focus()
   }
 
   async closeActive(): Promise<void> {
@@ -114,38 +140,43 @@ export class EditorPane {
   }
 
   async open(path: string, line?: number, column?: number): Promise<void> {
-    this.show()
-    this.errorEl.hidden = true
-    let monaco: MonacoNs
-    try {
-      monaco = this.monaco ??= await loadMonaco()
-    } catch {
-      this.errorEl.textContent =
-        'Não foi possível carregar o editor. Se o Baton acabou de ser atualizado, feche e abra o app de novo.'
-      this.errorEl.hidden = false
-      this.host.hidden = true
-      return
-    }
-    this.ensureEditor(monaco)
-
     let file = this.files.find((f) => f.path === path)
     if (!file) {
-      let content: string
+      let opened: OpenedFile
       try {
-        content = (await window.baton.readFile(path)).content
+        opened = await window.baton.readFile(path)
       } catch (err) {
+        this.show()
         this.showError(path, err)
         return
       }
-      const uri = monaco.Uri.file(path)
-      const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(content, undefined, uri)
-      file = { path, model, savedVersion: model.getAlternativeVersionId(), viewState: null, changedOnDisk: false }
-      model.onDidChangeContent(() => this.render())
+      // PDF, vídeo, documentos do Office: o processo principal já abriu no app padrão.
+      if (opened.kind === 'external') return
+      if (opened.kind === 'image') {
+        file = { kind: 'image', path, src: opened.content }
+      } else {
+        const monaco = await this.ensureMonaco()
+        if (!monaco) {
+          window.baton.unwatch(path)
+          return
+        }
+        const uri = monaco.Uri.file(path)
+        const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(opened.content, undefined, uri)
+        file = { kind: 'text', path, model, savedVersion: model.getAlternativeVersionId(), viewState: null, changedOnDisk: false }
+        model.onDidChangeContent(() => this.render())
+      }
       this.files.push(file)
     }
+    this.show()
+    this.errorEl.hidden = true
     this.activate(file)
 
+    if (file.kind === 'image') {
+      this.imageEl.focus()
+      return
+    }
     if (line) {
+      const monaco = this.monaco!
       const editor = this.editor!
       const col = column ?? 1
       editor.setPosition({ lineNumber: line, column: col })
@@ -162,6 +193,7 @@ export class EditorPane {
 
   /** Roda uma ação do Monaco (ex.: `actions.find`): o ⌘F do menu não chega a ele sozinho. */
   runAction(id: string): void {
+    if (this.active?.kind !== 'text') return
     void this.editor?.getAction(id)?.run()
   }
 
@@ -175,6 +207,22 @@ export class EditorPane {
 
   setFontSize(size: number): void {
     this.editor?.updateOptions({ fontSize: size })
+  }
+
+  /** Carrega o Monaco e cria o editor; null se não carregou (o erro já fica na tela). */
+  private async ensureMonaco(): Promise<MonacoNs | null> {
+    try {
+      this.monaco ??= await loadMonaco()
+    } catch {
+      this.show()
+      this.errorEl.textContent =
+        'Não foi possível carregar o editor. Se o Baton acabou de ser atualizado, feche e abra o app de novo.'
+      this.errorEl.hidden = false
+      this.host.hidden = true
+      return null
+    }
+    this.ensureEditor(this.monaco)
+    return this.monaco
   }
 
   private ensureEditor(monaco: MonacoNs): void {
@@ -202,21 +250,25 @@ export class EditorPane {
   }
 
   private activate(file: OpenFile): void {
-    const editor = this.editor!
-    if (this.active && this.active !== file) this.active.viewState = editor.saveViewState()
+    const editor = this.editor
+    if (editor && this.active?.kind === 'text' && this.active !== file) this.active.viewState = editor.saveViewState()
     this.active = file
-    editor.setModel(file.model)
-    if (file.viewState) editor.restoreViewState(file.viewState)
+    if (file.kind === 'text') {
+      editor!.setModel(file.model)
+      if (file.viewState) editor!.restoreViewState(file.viewState)
+    } else if (this.imgEl.getAttribute('src') !== file.src) {
+      this.imgEl.src = file.src
+    }
     this.render()
   }
 
   private isDirty(f: OpenFile): boolean {
-    return f.model.getAlternativeVersionId() !== f.savedVersion
+    return f.kind === 'text' && f.model.getAlternativeVersionId() !== f.savedVersion
   }
 
   private async save(): Promise<void> {
     const f = this.active
-    if (!f) return
+    if (f?.kind !== 'text') return
     try {
       await window.baton.writeFile(f.path, f.model.getValue())
       f.savedVersion = f.model.getAlternativeVersionId()
@@ -240,15 +292,16 @@ export class EditorPane {
     window.baton.unwatch(file.path)
     const idx = this.files.indexOf(file)
     this.files.splice(idx, 1)
-    file.model.dispose()
+    if (file.kind === 'text') file.model.dispose()
     if (this.active === file) {
       this.active = undefined
       const next = this.files[Math.min(idx, this.files.length - 1)]
       if (next) {
         this.activate(next)
-        this.editor?.focus()
+        this.focus()
       } else {
         this.editor?.setModel(null)
+        this.imgEl.removeAttribute('src')
         this.hide()
       }
     }
@@ -265,6 +318,13 @@ export class EditorPane {
     } catch {
       return
     }
+    // Imagem não tem edição local: sempre mostra a versão do disco (ex.: print refeito).
+    if (f.kind === 'image') {
+      if (content === f.src) return
+      f.src = content
+      if (this.active === f) this.activate(f)
+      return
+    }
     if (content === f.model.getValue()) return
     if (this.isDirty(f)) {
       f.changedOnDisk = true
@@ -274,7 +334,7 @@ export class EditorPane {
     this.replaceContent(f, content)
   }
 
-  private replaceContent(f: OpenFile, content: string): void {
+  private replaceContent(f: TextFile, content: string): void {
     f.model.pushEditOperations([], [{ range: f.model.getFullModelRange(), text: content }], () => null)
     f.savedVersion = f.model.getAlternativeVersionId()
     f.changedOnDisk = false
@@ -289,7 +349,8 @@ export class EditorPane {
   }
 
   private render(): void {
-    this.host.hidden = !this.files.length
+    this.host.hidden = this.active?.kind !== 'text'
+    this.imageEl.hidden = this.active?.kind !== 'image'
     this.tabsEl.replaceChildren(
       ...this.files.map((f) => {
         const dirty = this.isDirty(f)
@@ -309,7 +370,7 @@ export class EditorPane {
           h(
             'button',
             { class: 'pick', role: 'tab', 'aria-selected': String(f === this.active), onclick: () => this.activate(f) },
-            icon('file', 13),
+            icon(f.kind === 'image' ? 'image' : 'file', 13),
             h('span', {}, base(f.path)),
             dirty ? h('span', { class: 'dirty', 'aria-label': 'não salvo' }, '●') : null
           ),
@@ -327,7 +388,7 @@ export class EditorPane {
     const shown = f.path.startsWith(this.home) ? '~' + f.path.slice(this.home.length) : f.path
     this.pathEl.replaceChildren(
       h('span', { class: 'path' }, '‎' + shown),
-      f.changedOnDisk
+      f.kind === 'text' && f.changedOnDisk
         ? h(
             'span',
             { class: 'changed' },
@@ -353,6 +414,10 @@ export class EditorPane {
 
   private renderFoot(): void {
     const f = this.active
+    if (f?.kind === 'image') {
+      this.footEl.replaceChildren(h('span', {}, f.width ? `${f.width} × ${f.height} px` : ''), h('span', {}, 'Imagem'))
+      return
+    }
     if (!f || !this.editor) return
     const pos = this.editor.getPosition()
     const lang = this.monaco?.languages.getLanguages().find((l) => l.id === f.model.getLanguageId())

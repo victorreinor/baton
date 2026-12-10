@@ -4,6 +4,9 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Imagens (PNG, JPG, GIF, WebP, AVIF, BMP, ICO) abrem no painel do editor, com o tamanho em pixels no rodapé e atualização quando o arquivo muda no disco.
+- PDF, vídeo, áudio, HEIC/TIFF e documentos do Office/iWork abrem no app padrão do sistema ao clicar no caminho.
+
 ## 0.3.1 (2026-12-09)
 
 - Foco entre painéis passa a ser ⌘⌥← e ⌘⌥→ (era ⌘< e ⌘>, que não funcionava no teclado brasileiro e se confundia com atalhos do terminal e do editor).

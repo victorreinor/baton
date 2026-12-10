@@ -139,6 +139,8 @@ export interface ResolvedPath {
 
 export interface OpenedFile {
   path: string
+  /** text: abre no editor; image: mostra no painel (content é um data URL); external: já foi aberto no app padrão. */
+  kind: 'text' | 'image' | 'external'
   content: string
 }
 
