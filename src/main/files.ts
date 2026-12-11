@@ -1,3 +1,4 @@
+import { shell } from 'electron'
 import { existsSync, readFileSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
 import { extname, isAbsolute, join, resolve } from 'node:path'
@@ -55,7 +56,7 @@ function split(raw: string): ResolvedPath {
 }
 
 /**
- * Para cada texto que parece um caminho, devolve o arquivo real se ele existir,
+ * Para cada texto que parece um caminho, devolve o arquivo ou a pasta real se existir,
  * procurando a partir da pasta atual do shell e da pasta do projeto.
  */
 export function resolvePaths(candidates: string[], bases: string[]): (ResolvedPath | null)[] {
@@ -63,10 +64,13 @@ export function resolvePaths(candidates: string[], bases: string[]): (ResolvedPa
     const parsed = split(raw)
     let p = parsed.path
     if (p.startsWith('~/')) p = join(homedir(), p.slice(2))
-    const tries = isAbsolute(p) ? [p] : bases.filter(Boolean).map((b) => resolve(b, p))
+    const tries = isAbsolute(p) ? [resolve(p)] : bases.filter(Boolean).map((b) => resolve(b, p))
     for (const full of tries) {
       try {
-        if (existsSync(full) && statSync(full).isFile()) return { ...parsed, path: full }
+        if (!existsSync(full)) continue
+        const st = statSync(full)
+        if (st.isFile()) return { ...parsed, path: full }
+        if (st.isDirectory()) return { path: full, dir: true }
       } catch {
         // sem permissão: ignora
       }
@@ -86,6 +90,17 @@ export function readFile(path: string): OpenedFile {
   if (mime) return { path, kind: 'image', content: `data:${mime};base64,${buf.toString('base64')}` }
   if (buf.subarray(0, 8000).includes(0)) throw new Error('Parece um arquivo binário; o Baton abre texto, imagens, PDF, vídeo, áudio e documentos do Office.')
   return { path, kind: 'text', content: buf.toString('utf8') }
+}
+
+/**
+ * Abre a pasta no Finder. Um pacote do macOS (.app, .bundle...) também é pasta, e abri-lo
+ * rodaria o programa: esse é só mostrado na pasta de cima.
+ */
+export async function openFolder(path: string): Promise<void> {
+  if (!statSync(path).isDirectory()) return
+  if (existsSync(join(path, 'Contents', 'Info.plist'))) return shell.showItemInFolder(path)
+  const err = await shell.openPath(path)
+  if (err) throw new Error(err)
 }
 
 export function writeTextFile(path: string, content: string): void {

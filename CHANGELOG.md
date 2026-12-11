@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Caminhos de pasta no terminal (como `/Users/voce/projeto/out/`) viram links: clicar abre a pasta no Finder.
+
 ## 0.4.0 (2026-12-10)
 
 - Imagens (PNG, JPG, GIF, WebP, AVIF, BMP, ICO) abrem no painel do editor, com o tamanho em pixels no rodapé e atualização quando o arquivo muda no disco.

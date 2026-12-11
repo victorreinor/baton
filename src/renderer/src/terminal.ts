@@ -7,6 +7,7 @@ import type { ResolvedPath, Settings } from '@shared/types'
 import { TerminalSearch } from './search'
 
 const isMac = navigator.userAgent.includes('Mac')
+const FOLDER_TIP = isMac ? 'Clique para abrir no Finder' : 'Clique para abrir a pasta'
 
 export const THEME_DARK: ITheme = {
   background: '#00000000',
@@ -374,7 +375,8 @@ export class TerminalView {
     }
     const line = uri.match(/#L?(\d+)(?::(\d+))?$/)
     const [file] = await window.baton.resolvePaths([path], [])
-    if (file) this.hooks.openFile({ ...file, line: file.line ?? (line ? Number(line[1]) : undefined), column: file.column ?? (line?.[2] ? Number(line[2]) : undefined) })
+    if (file?.dir) void window.baton.openFolder(file.path)
+    else if (file) this.hooks.openFile({ ...file, line: file.line ?? (line ? Number(line[1]) : undefined), column: file.column ?? (line?.[2] ? Number(line[2]) : undefined) })
     else void window.baton.reveal(path)
   }
 
@@ -425,8 +427,8 @@ export class TerminalView {
           range: range(f.start, f.start + f.raw.length),
           text: f.raw,
           decorations: { underline: true, pointerCursor: true },
-          activate: () => this.hooks.openFile(file),
-          hover: (e) => this.hooks.showTip('Clique para abrir no editor', e.clientX, e.clientY),
+          activate: () => (file.dir ? void window.baton.openFolder(file.path) : this.hooks.openFile(file)),
+          hover: (e) => this.hooks.showTip(file.dir ? FOLDER_TIP : 'Clique para abrir no editor', e.clientX, e.clientY),
           leave: () => this.hooks.showTip(null)
         })
       })

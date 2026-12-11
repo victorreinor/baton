@@ -13,7 +13,7 @@ import {
   type Settings,
   type Workspace
 } from '@shared/types'
-import { FileWatcher, readFile, resolvePaths, writeTextFile } from './files'
+import { FileWatcher, openFolder, readFile, resolvePaths, writeTextFile } from './files'
 import { installHooks, integrationState, startHookServer, uninstallHooks, type HookServer } from './hooks'
 import { listSessions } from './sessions'
 import { setBlurRadius } from './blur'
@@ -258,6 +258,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('shell:reveal', (_e, path: string) => shell.showItemInFolder(path))
+  ipcMain.handle('shell:open-folder', (_e, path: string) => openFolder(path))
   ipcMain.handle('shell:open-external', (_e, url: string) => {
     if (/^https?:\/\//.test(url)) return shell.openExternal(url)
   })

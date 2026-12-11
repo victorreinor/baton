@@ -135,6 +135,8 @@ export interface ResolvedPath {
   path: string
   line?: number
   column?: number
+  /** É uma pasta: clicar abre no Finder (ou no gerenciador de arquivos), não no editor. */
+  dir?: boolean
 }
 
 export interface OpenedFile {

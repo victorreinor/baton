@@ -55,6 +55,7 @@ const api = {
 
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:folder'),
   reveal: (path: string): Promise<void> => ipcRenderer.invoke('shell:reveal', path),
+  openFolder: (path: string): Promise<void> => ipcRenderer.invoke('shell:open-folder', path),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('shell:open-external', url),
   popupMenu: (items: ContextMenuItem[]): Promise<string | null> => ipcRenderer.invoke('menu:popup', items),
 
