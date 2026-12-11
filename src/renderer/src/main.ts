@@ -22,6 +22,8 @@ interface Runtime {
   turnStart?: number
   turnEnd?: number
   waitingSince?: number
+  /** Tipos das tarefas que o Claude deixou rodando em segundo plano ao parar (agente, shell...). */
+  background?: string[]
 }
 
 const STATUS_TEXT: Record<ClaudeStatus, string> = {
@@ -451,11 +453,23 @@ async function currentCwd(id: string): Promise<string | undefined> {
 }
 
 
-function setStatus(id: string, status: ClaudeStatus | null): void {
+function setStatus(id: string, status: ClaudeStatus | null, background: string[] = []): void {
   const t = tabById(id)
   if (!t) return
   const r = runtime(id)
   const before = r.status
+  const hadBackground = !!r.background?.length
+  const bgChanged = String(r.background ?? []) !== String(background)
+  r.background = background
+  // Terminou deixando algo em segundo plano: quando acaba, o Claude acorda e manda outro "terminou".
+  if (status === 'done' && before === 'done' && bgChanged) {
+    if (hadBackground && !background.length) {
+      r.turnEnd = Date.now()
+      notify(t, 'done')
+    }
+    queueRender()
+    return
+  }
   if ((status ?? undefined) === before) return
   if (status) r.status = status
   else delete r.status
@@ -466,7 +480,7 @@ function setStatus(id: string, status: ClaudeStatus | null): void {
   }
   if (status === 'waiting' && before !== 'waiting') r.waitingSince = now
   if (status === 'done' && before !== 'done') r.turnEnd = now
-  if (status && status !== before && (status === 'waiting' || status === 'done')) notify(t, status)
+  if (status === 'waiting' || (status === 'done' && !background.length)) notify(t, status)
   queueRender()
   updateBadge()
 }
@@ -520,15 +534,24 @@ function ago(ms: number): string {
   return days === 1 ? 'ontem' : days < 30 ? `há ${days} dias` : new Date(ms).toLocaleDateString('pt-BR')
 }
 
+/** Terminou, mas deixou algo rodando: "agente rodando", "2 shells rodando", "3 tarefas rodando". */
+function backgroundText(r: Runtime | undefined): string | null {
+  const bg = r?.status === 'done' ? (r.background ?? []) : []
+  if (!bg.length) return null
+  const kind = bg.every((k) => k === bg[0]) ? bg[0] : ''
+  const [one, many] = kind === 'subagent' ? ['agente', 'agentes'] : kind === 'shell' ? ['shell', 'shells'] : ['tarefa', 'tarefas']
+  return bg.length === 1 ? `${one} rodando` : `${bg.length} ${many} rodando`
+}
+
 /** "trabalhando · 1m 12s · 6%": o status com há quanto tempo e o contexto usado. */
 function statusText(id: string): string {
   const r = rt.get(id)
   if (!r?.status) return ''
   const now = Date.now()
-  const parts = [STATUS_TEXT[r.status]]
+  const parts = [backgroundText(r) ?? STATUS_TEXT[r.status]]
   if (r.status === 'working' && r.turnStart) parts.push(duration(now - r.turnStart))
   if (r.status === 'waiting' && r.waitingSince) parts.push(duration(now - r.waitingSince))
-  if (r.status === 'done' && r.turnStart && r.turnEnd) parts.push(duration(r.turnEnd - r.turnStart))
+  if (r.status === 'done' && !r.background?.length && r.turnStart && r.turnEnd) parts.push(duration(r.turnEnd - r.turnStart))
   if (r.info?.ctxPct !== undefined) parts.push(`${Math.round(r.info.ctxPct)}% ctx`)
   return parts.join(' · ')
 }
@@ -892,6 +915,7 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
   let sub: HTMLElement
   if (r?.status === 'working') sub = h('span', { class: 'tab-sub working' }, h('span', { class: 'spin', style: 'display:inline-flex' }, icon('spinner', 11)), timer)
   else if (r?.status === 'waiting') sub = h('span', { class: 'tab-sub waiting' }, h('span', { class: 'dot' }), timer)
+  else if (backgroundText(r)) sub = h('span', { class: 'tab-sub working' }, h('span', { class: 'spin', style: 'display:inline-flex' }, icon('spinner', 11)), timer)
   else if (r?.status === 'done') sub = h('span', { class: 'tab-sub done' }, icon('check', 11), timer)
   else sub = h('span', { class: 'tab-sub mono' }, r?.cwd ? tilde(r.cwd) : tilde(t.cwd ?? projectOf(t)?.path ?? ''))
 
@@ -1075,7 +1099,8 @@ function renderHeader(): void {
         { class: 'header-title' },
         h('span', { class: 'header-project' }, `${project?.name ?? ''} /`),
         h('h1', {}, tabLabel(t)),
-        r?.status ? h('span', { class: `pill ${r.status}` }, STATUS_TEXT[r.status]) : null
+        r?.status ? h('span', { class: `pill ${r.status}` }, STATUS_TEXT[r.status]) : null,
+        backgroundText(r) ? h('span', { class: 'pill working' }, backgroundText(r)) : null
       ),
       h('div', { class: 'header-meta mono' }, meta)
     ),

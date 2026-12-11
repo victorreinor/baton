@@ -4,6 +4,7 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Quando o Claude termina deixando um agente ou shell rodando em segundo plano, a aba mostra "agente rodando" (ou "2 shells rodando", "3 tarefas rodando") em vez de só "terminou". O aviso de que terminou só chega quando tudo acaba.
 - Caminhos de pasta no terminal (como `/Users/voce/projeto/out/`) viram links: clicar abre a pasta no Finder.
 
 ## 0.4.0 (2026-12-10)

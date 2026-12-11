@@ -64,7 +64,7 @@ const api = {
   requestAttention: (): void => ipcRenderer.send('app:attention'),
 
   onMenu: (cb: (cmd: MenuCommand) => void): Off => on('menu', cb),
-  onClaudeStatus: (cb: (tab: string, status: ClaudeStatus | null) => void): Off => on('claude:status', cb),
+  onClaudeStatus: (cb: (tab: string, status: ClaudeStatus | null, background: string[]) => void): Off => on('claude:status', cb),
   onClaudeInfo: (cb: (tab: string, info: ClaudeInfo) => void): Off => on('claude:info', cb),
   claudeSessions: (dirs: string[]): Promise<ClaudeSession[]> => ipcRenderer.invoke('claude:sessions', dirs),
   hooksInstalled: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:hooks-installed'),

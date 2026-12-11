@@ -311,10 +311,11 @@ function registerIpc(): void {
 
 app.whenReady().then(async () => {
   hookServer = await startHookServer(
-    (tab, status) => {
-      if (status) claudeStatus.set(tab, status)
+    (tab, status, background) => {
+      // Para o aviso ao sair, um agente ainda rodando em segundo plano conta como trabalhando.
+      if (status) claudeStatus.set(tab, background.length && status === 'done' ? 'working' : status)
       else claudeStatus.delete(tab)
-      send('claude:status', tab, status)
+      send('claude:status', tab, status, background)
     },
     (tab, info) => send('claude:info', tab, info)
   )

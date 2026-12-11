@@ -165,8 +165,10 @@ export interface HookServer {
 function statusFor(payload: Record<string, unknown>, previous: ClaudeStatus | undefined): ClaudeStatus | null | undefined {
   switch (payload.hook_event_name) {
     case 'UserPromptSubmit':
-    case 'PostToolUse':
       return 'working'
+    case 'PostToolUse':
+      // Um agente em segundo plano usando ferramentas não tira a sessão principal do "terminou".
+      return payload.agent_id && previous === 'done' ? undefined : 'working'
     case 'PermissionRequest':
       return 'waiting'
     case 'Notification': {
@@ -186,8 +188,20 @@ function statusFor(payload: Record<string, unknown>, previous: ClaudeStatus | un
   }
 }
 
+/**
+ * Os tipos das tarefas ainda rodando quando o Claude parou (agente, shell, monitor...). Quando elas
+ * acabam, o Claude acorda sozinho e manda outro Stop, com a lista atualizada.
+ */
+function backgroundOf(payload: Record<string, unknown>): string[] {
+  const event = payload.hook_event_name
+  if ((event !== 'Stop' && event !== 'StopFailure') || !Array.isArray(payload.background_tasks)) return []
+  return payload.background_tasks
+    .filter((t) => t && (t.status === 'running' || t.status === 'pending'))
+    .map((t) => String(t.type ?? ''))
+}
+
 export function startHookServer(
-  onStatus: (tabId: string, status: ClaudeStatus | null) => void,
+  onStatus: (tabId: string, status: ClaudeStatus | null, background: string[]) => void,
   onInfo: (tabId: string, info: ClaudeInfo) => void
 ): Promise<HookServer> {
   const token = randomBytes(16).toString('hex')
@@ -219,7 +233,7 @@ export function startHookServer(
       if (status === undefined) return
       if (status === null) last.delete(tab)
       else last.set(tab, status)
-      onStatus(tab, status)
+      onStatus(tab, status, status ? backgroundOf(payload) : [])
     })
   })
 
