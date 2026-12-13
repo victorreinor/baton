@@ -4,6 +4,10 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Várias contas do Claude, cada uma com o próprio login: em **Configurações → Contas do Claude**, adicione uma conta (por exemplo, pessoal além da do trabalho) e clique em **Entrar**. Cada aba abre numa conta, escolhida pela pasta, e dá para trocar pelo botão do cabeçalho.
+- <kbd>⌘⇧A</kbd> troca a conta da aba sem logout: o Claude volta na conta nova, na mesma conversa (dá para desligar nas configurações).
+- Retomar e reabrir conversas usam a conta em que cada uma está, e as cotas do rodapé são as da conta da aba ativa.
+
 ## 0.5.0 (2026-12-11)
 
 - Quando o Claude termina deixando um agente ou shell rodando em segundo plano, a aba mostra "agente rodando" (ou "2 shells rodando", "3 tarefas rodando") em vez de só "terminou". O aviso de que terminou só chega quando tudo acaba.

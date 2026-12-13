@@ -1455,3 +1455,341 @@ kbd {
 .toast[hidden] {
   display: none;
 }
+
+/* ---------- contas do Claude ---------- */
+
+/* A cor da conta vem em --account; o texto mistura com a cor do tema para ler bem no claro e no escuro. */
+.account-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  max-width: 110px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--account) 40%, transparent);
+  background: color-mix(in srgb, var(--account) 13%, transparent);
+  color: color-mix(in srgb, var(--account) 65%, var(--text-strong));
+  font: 600 10px/1.5 var(--ui);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.account-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-right: 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--account) 20%, transparent);
+  color: color-mix(in srgb, var(--account) 65%, var(--text-strong));
+  font: 700 10px/1 var(--ui);
+}
+
+.account-tag .dot {
+  width: 6px;
+  height: 6px;
+  background: var(--account);
+}
+
+.tab.has-account::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--account);
+}
+
+.account-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+
+.account-button,
+.account-warning {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.account-button {
+  border: 1px solid color-mix(in srgb, var(--account) 45%, transparent);
+  background: color-mix(in srgb, var(--account) 13%, transparent);
+  color: color-mix(in srgb, var(--account) 60%, var(--text-strong));
+}
+
+.account-button:hover {
+  background: color-mix(in srgb, var(--account) 24%, transparent);
+}
+
+.account-button .dot {
+  background: var(--account);
+}
+
+.account-warning {
+  border: 1px dashed color-mix(in srgb, var(--amber) 60%, transparent);
+  color: var(--amber);
+}
+
+.account-warning:hover {
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+
+.account-button:focus-visible,
+.account-warning:focus-visible,
+.swatch:focus-visible,
+.account-add:focus-visible,
+.folder-add:focus-visible,
+.folder-chip button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.quota .dot {
+  width: 6px;
+  height: 6px;
+}
+
+.accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.accounts-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--account, var(--blue));
+  background: rgb(var(--ov) / 0.025);
+}
+
+.account-card label {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.account-head,
+.account-login {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-name {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  margin-left: -6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+  user-select: text;
+}
+
+.account-name:hover {
+  background: var(--hover);
+}
+
+.account-name:focus {
+  background: var(--field-bg);
+  outline: 1px solid var(--blue);
+}
+
+.account-badge {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.account-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--amber);
+}
+
+.account-who.ok {
+  color: var(--green);
+}
+
+.account-who.ok span:last-child {
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.account-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.account-line.top {
+  align-items: flex-start;
+}
+
+.account-line.top > span {
+  padding-top: 3px;
+}
+
+.account-line > span:first-child {
+  width: 48px;
+  flex: none;
+  color: var(--text-3);
+}
+
+.account-line code {
+  font-size: 11px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.swatches {
+  display: flex;
+  gap: 8px;
+}
+
+.swatch {
+  all: unset;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--account);
+  cursor: default;
+}
+
+.swatch[aria-checked='true'] {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--account);
+}
+
+.account-folders {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.folder-chip,
+.folder-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.folder-chip {
+  padding: 0 4px 0 8px;
+  background: var(--active);
+  color: var(--text);
+}
+
+.folder-chip span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-chip button {
+  all: unset;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--text-3);
+  cursor: default;
+}
+
+.folder-chip button:hover {
+  color: var(--text-strong);
+}
+
+.folder-add {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px dashed var(--line-strong);
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: default;
+}
+
+.account-add {
+  all: unset;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-strong);
+  color: var(--text-2);
+  font-weight: 500;
+  cursor: default;
+}
+
+.account-add:hover,
+.folder-add:hover {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.account-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.account-error:empty {
+  display: none;
+}
+
+.account-error {
+  color: var(--amber);
+  font-size: 12px;
+}

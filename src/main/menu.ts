@@ -43,6 +43,7 @@ export function buildMenu(win: BrowserWindow): void {
         { label: 'Abrir pasta…', accelerator: key('Cmd+Shift+O', 'Ctrl+Shift+O'), click: send('new-project') },
         { type: 'separator' },
         { label: 'Renomear aba', accelerator: key('Cmd+Shift+R', 'Ctrl+Shift+R'), click: send('rename-tab') },
+        { label: 'Trocar conta do Claude', accelerator: key('Cmd+Shift+A', 'Ctrl+Shift+A'), click: send('switch-account') },
         { label: 'Fechar aba', accelerator: key('Cmd+W', 'Ctrl+Shift+W'), click: send('close-tab') },
         ...(isMac
           ? []

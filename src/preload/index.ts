@@ -10,6 +10,7 @@ import type {
   MenuCommand,
   OpenedFile,
   PlatformInfo,
+  ProfileAccount,
   ResolvedPath,
   Settings,
   Workspace
@@ -33,7 +34,8 @@ const api = {
   getWorkspace: (): Promise<Workspace> => ipcRenderer.invoke('workspace:get'),
   setWorkspace: (ws: Workspace): void => ipcRenderer.send('workspace:set', ws),
 
-  spawn: (id: string, cwd: string, cols: number, rows: number): void => ipcRenderer.send('pty:spawn', id, cwd, cols, rows),
+  spawn: (id: string, cwd: string, cols: number, rows: number, profileId?: string): void =>
+    ipcRenderer.send('pty:spawn', id, cwd, cols, rows, profileId),
   write: (id: string, data: string): void => ipcRenderer.send('pty:write', id, data),
   resize: (id: string, cols: number, rows: number): void => ipcRenderer.send('pty:resize', id, cols, rows),
   kill: (id: string): void => ipcRenderer.send('pty:kill', id),
@@ -67,6 +69,9 @@ const api = {
   onClaudeStatus: (cb: (tab: string, status: ClaudeStatus | null, background: string[]) => void): Off => on('claude:status', cb),
   onClaudeInfo: (cb: (tab: string, info: ClaudeInfo) => void): Off => on('claude:info', cb),
   claudeSessions: (dirs: string[]): Promise<ClaudeSession[]> => ipcRenderer.invoke('claude:sessions', dirs),
+  carrySession: (sessionId: string, from: string, to: string): Promise<boolean> =>
+    ipcRenderer.invoke('claude:carry-session', sessionId, from, to),
+  profileAccounts: (): Promise<Record<string, ProfileAccount>> => ipcRenderer.invoke('claude:accounts'),
   hooksInstalled: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:hooks-installed'),
   installHooks: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:install-hooks'),
   uninstallHooks: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:uninstall-hooks')

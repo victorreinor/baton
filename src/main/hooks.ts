@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,7 +9,7 @@ import type { ClaudeInfo, ClaudeStatus, IntegrationState } from '@shared/types'
  * Integração com o Claude Code por hooks.
  *
  * Cada aba recebe BATON_TAB_ID, BATON_PORT e BATON_TOKEN no ambiente. Os hooks instalados em
- * ~/.claude/settings.json mandam o JSON do evento para um servidor HTTP local do Baton; fora do
+ * settings.json de cada conta (~/.claude e as outras pastas de configuração) mandam o JSON do evento para um servidor HTTP local do Baton; fora do
  * Baton (sem BATON_TAB_ID) o comando não faz nada e sai com 0, então nunca atrapalha o Claude.
  */
 
@@ -28,16 +28,27 @@ const EVENTS: { event: string; matcher?: string }[] = [
   { event: 'SessionEnd' }
 ]
 
-const SETTINGS_FILE = join(homedir(), '.claude', 'settings.json')
+const DEFAULT_DIR = join(homedir(), '.claude')
+
+/** Os arquivos do Baton dentro da pasta de configuração de uma conta. */
+function filesOf(configDir: string) {
+  const batonDir = join(configDir, 'baton')
+  const wrapper = join(batonDir, 'statusline.sh')
+  return {
+    settings: join(configDir, 'settings.json'),
+    batonDir,
+    wrapper,
+    command: configDir === DEFAULT_DIR ? '~/.claude/baton/statusline.sh' : `'${wrapper.replace(/'/g, `'\\''`)}'`,
+    original: join(batonDir, 'statusline-original')
+  }
+}
+
+type Files = ReturnType<typeof filesOf>
 
 /**
  * A barra de status do Claude recebe o modelo, o effort, o contexto e as cotas. O Baton troca o
  * comando dela por este script, que manda uma cópia do JSON para a aba e roda a barra original.
  */
-const BATON_DIR = join(homedir(), '.claude', 'baton')
-const WRAPPER = join(BATON_DIR, 'statusline.sh')
-const WRAPPER_CMD = '~/.claude/baton/statusline.sh'
-const ORIGINAL = join(BATON_DIR, 'statusline-original')
 const WRAPPER_SRC = `#!/bin/sh
 # Instalado pelo Baton. Repassa o JSON da barra de status para a aba do Baton e roda a barra original
 # (o comando guardado em statusline-original). Fora do Baton, só roda a original.
@@ -46,7 +57,7 @@ if [ -n "$BATON_TAB_ID" ]; then
   printf '%s' "$input" | curl -s -m 1 -X POST -H 'Content-Type: application/json' --data-binary @- \
     "http://127.0.0.1:$BATON_PORT/statusline?tab=$BATON_TAB_ID&token=$BATON_TOKEN" >/dev/null 2>&1 &
 fi
-orig="$HOME/.claude/baton/statusline-original"
+orig="$(dirname "$0")/statusline-original"
 if [ -s "$orig" ]; then
   printf '%s' "$input" | sh -c "$(cat "$orig")"
 fi
@@ -58,35 +69,47 @@ type ClaudeSettings = { hooks?: Record<string, HookEntry[]>; statusLine?: Status
 
 const statusLineIsOurs = (s: ClaudeSettings) => !!s.statusLine?.command?.includes('baton/statusline.sh')
 
-function readSettings(): ClaudeSettings {
-  if (!existsSync(SETTINGS_FILE)) return {}
-  return JSON.parse(readFileSync(SETTINGS_FILE, 'utf8'))
+function readSettings(file: string): ClaudeSettings {
+  if (!existsSync(file)) return {}
+  return JSON.parse(readFileSync(file, 'utf8'))
 }
 
 function isOurs(entry: HookEntry): boolean {
   return !!entry.hooks?.some((h) => h.command?.includes(MARKER))
 }
 
-export function integrationState(): IntegrationState {
+function stateOf(f: Files): IntegrationState {
   try {
-    const settings = readSettings()
+    const settings = readSettings(f.settings)
     const hooks = settings.hooks ?? {}
     const all = EVENTS.every(({ event }) => hooks[event]?.some(isOurs))
     const some = EVENTS.some(({ event }) => hooks[event]?.some(isOurs))
-    const line = statusLineIsOurs(settings) && existsSync(WRAPPER)
+    const ours = statusLineIsOurs(settings)
+    // Com o settings.json compartilhado entre contas, a barra pode apontar para o script de outra.
+    const line = ours && (existsSync(f.wrapper) || existsSync(filesOf(DEFAULT_DIR).wrapper))
     if (all && line) return 'on'
-    return some || line ? 'partial' : 'off'
+    return some || ours ? 'partial' : 'off'
   } catch {
     return 'off'
   }
 }
 
-function writeSettings(settings: ClaudeSettings): void {
-  mkdirSync(dirname(SETTINGS_FILE), { recursive: true })
-  if (existsSync(SETTINGS_FILE)) copyFileSync(SETTINGS_FILE, SETTINGS_FILE + '.baton-backup')
-  const tmp = SETTINGS_FILE + '.baton-tmp'
+/** O estado somado de todas as contas: basta uma diferente para ficar "desatualizada". */
+export function integrationState(configDirs: string[]): IntegrationState {
+  const states = new Set(configDirs.map((dir) => stateOf(filesOf(dir))))
+  return states.size === 1 ? [...states][0] : 'partial'
+}
+
+/** Um settings.json que é link simbólico continua sendo link: escreve no arquivo apontado. */
+const realFile = (file: string) => (existsSync(file) ? realpathSync(file) : file)
+
+function writeSettings(path: string, settings: ClaudeSettings): void {
+  const file = realFile(path)
+  mkdirSync(dirname(file), { recursive: true })
+  if (existsSync(file)) copyFileSync(file, file + '.baton-backup')
+  const tmp = file + '.baton-tmp'
   writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n')
-  renameSync(tmp, SETTINGS_FILE)
+  renameSync(tmp, file)
 }
 
 /** Remove os hooks do Baton e devolve as configurações sem eles (os de outras ferramentas ficam). */
@@ -100,8 +123,9 @@ function withoutOurs(settings: ClaudeSettings): ClaudeSettings {
   return { ...settings, hooks }
 }
 
-export function installHooks(): void {
-  const settings = withoutOurs(readSettings())
+export function installHooks(configDir: string): void {
+  const f = filesOf(configDir)
+  const settings = withoutOurs(readSettings(f.settings))
   const hooks = settings.hooks ?? {}
   for (const { event, matcher } of EVENTS) {
     const entry: HookEntry = { hooks: [{ type: 'command', command: HOOK_COMMAND }] }
@@ -109,29 +133,37 @@ export function installHooks(): void {
     hooks[event] = [...(hooks[event] ?? []), entry]
   }
 
-  mkdirSync(BATON_DIR, { recursive: true })
-  writeFileSync(WRAPPER, WRAPPER_SRC)
-  chmodSync(WRAPPER, 0o755)
+  mkdirSync(f.batonDir, { recursive: true })
+  writeFileSync(f.wrapper, WRAPPER_SRC)
+  chmodSync(f.wrapper, 0o755)
   if (!statusLineIsOurs(settings)) {
     // Guarda a barra que o usuário já tinha, para o script rodar e para desinstalar depois.
     const original = settings.statusLine?.command
-    if (original) writeFileSync(ORIGINAL, original)
-    else rmSync(ORIGINAL, { force: true })
-    settings.statusLine = { ...(settings.statusLine ?? {}), type: 'command', command: WRAPPER_CMD }
+    if (original) writeFileSync(f.original, original)
+    else rmSync(f.original, { force: true })
+    settings.statusLine = { ...(settings.statusLine ?? {}), type: 'command', command: f.command }
   }
-  writeSettings({ ...settings, hooks })
+  writeSettings(f.settings, { ...settings, hooks })
 }
 
-export function uninstallHooks(): void {
-  const settings = withoutOurs(readSettings())
-  if (settings.hooks && !Object.keys(settings.hooks).length) delete settings.hooks
-  if (statusLineIsOurs(settings)) {
-    const original = existsSync(ORIGINAL) ? readFileSync(ORIGINAL, 'utf8').trim() : ''
-    if (original) settings.statusLine = { ...settings.statusLine, command: original }
-    else delete settings.statusLine
+export function uninstallHooks(configDir: string): void {
+  const f = filesOf(configDir)
+  if (existsSync(f.settings)) {
+    const settings = withoutOurs(readSettings(f.settings))
+    if (settings.hooks && !Object.keys(settings.hooks).length) delete settings.hooks
+    if (statusLineIsOurs(settings)) {
+      const original = existsSync(f.original) ? readFileSync(f.original, 'utf8').trim() : ''
+      if (original) settings.statusLine = { ...settings.statusLine, command: original }
+      else delete settings.statusLine
+    }
+    writeSettings(f.settings, settings)
   }
-  writeSettings(settings)
-  rmSync(BATON_DIR, { recursive: true, force: true })
+  rmSync(f.batonDir, { recursive: true, force: true })
+}
+
+/** Duas contas podem apontar para o mesmo settings.json (link simbólico). */
+export function sharesSettings(a: string, b: string): boolean {
+  return realFile(filesOf(a).settings) === realFile(filesOf(b).settings)
 }
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)

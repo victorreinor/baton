@@ -1,5 +1,7 @@
 import './styles.css'
-import type { ClaudeInfo, ClaudeStatus, ClosedTab, GitInfo, MenuCommand, PlatformInfo, Project, Settings, TabInfo, Workspace } from '@shared/types'
+import { DEFAULT_PROFILE_ID, folderRule, profileOf } from '@shared/profiles'
+import type { ClaudeInfo, ClaudeStatus, ClosedTab, ContextMenuItem, GitInfo, MenuCommand, PlatformInfo, Profile, ProfileAccount, Project, Settings, TabInfo, Workspace } from '@shared/types'
+import { accountInitial, accountTag, type AccountsOptions } from './account-ui'
 import { h, icon } from './dom'
 import { EditorPane, loadMonaco } from './editor'
 import { closeSettings, isSettingsOpen, openSettings } from './settings'
@@ -44,8 +46,10 @@ let renaming: { kind: 'tab' | 'project'; id: string } | null = null
 let queued: 'all' | 'header' | null = null
 let dragging: { kind: 'tab' | 'group'; id: string } | null = null
 let pendingSidebar = false
-/** Cotas da conta (são as mesmas em todas as abas): a última que chegou. */
-let quota: { fiveH?: number; sevenD?: number } = {}
+/** Cotas de cada conta (iguais em todas as abas dela): a última que chegou. */
+const quotas = new Map<string, { fiveH?: number; sevenD?: number }>()
+/** Quem está logado em cada conta, para a dica do cabeçalho. */
+let logins: Record<string, ProfileAccount> = {}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const sidebarEl = $('sidebar')
@@ -53,7 +57,7 @@ const headerEl = $('header')
 const terminalsEl = $('terminals')
 const tooltipEl = $('tooltip')
 const projectsEl = h('div', { class: 'projects' })
-const quotaEl = h('div', { class: 'quota', title: 'Cotas da sua conta Claude: janela de 5 horas e de 7 dias' })
+const quotaEl = h('div', { class: 'quota' })
 let editor: EditorPane
 
 const uid = () => crypto.randomUUID().slice(0, 8)
@@ -99,6 +103,206 @@ function tabLabel(t: TabInfo): string {
   return shellName()
 }
 
+// ---------- contas do Claude ----------
+
+/** Com uma conta só, nada de contas aparece na tela. */
+const multiAccount = () => settings.profiles.length > 1
+const profileFor = (t: TabInfo | undefined): Profile => profileOf(settings.profiles, t?.profileId)
+/** A conta padrão não é gravada na aba. */
+const storedProfile = (id: string) => (id === DEFAULT_PROFILE_ID ? undefined : id)
+
+/** A conta que a regra de pasta pede para o caminho, se houver. */
+function ruleProfile(path: string | undefined): Profile | undefined {
+  const rule = path ? folderRule(ws.folderProfiles, path) : undefined
+  return rule && settings.profiles.find((p) => p.id === rule.profileId)
+}
+
+function setFolderRule(folder: string, profileId: string | null): void {
+  const rules = { ...ws.folderProfiles }
+  if (profileId) rules[folder] = profileId
+  else delete rules[folder]
+  ws.folderProfiles = rules
+  save()
+  render()
+}
+
+async function refreshLogins(): Promise<void> {
+  if (!multiAccount()) return
+  logins = await api.profileAccounts()
+  queueRender('header')
+}
+
+/** Encerra o shell da aba e abre outro na mesma pasta, já na conta pedida. */
+async function restartTab(t: TabInfo, profileId: string, prepare?: () => Promise<string | undefined>): Promise<void> {
+  const cwd = (views.has(t.id) ? await currentCwd(t.id) : undefined) ?? t.cwd
+  if (!tabById(t.id)) return
+  api.kill(t.id)
+  views.get(t.id)?.dispose()
+  views.delete(t.id)
+  const branch = rt.get(t.id)?.branch
+  rt.delete(t.id)
+  Object.assign(runtime(t.id), { cwd, branch })
+  t.cwd = cwd
+  t.profileId = storedProfile(profileId)
+  // Roda com o shell antigo já encerrado; devolve o comando a digitar no novo.
+  const command = await prepare?.()
+  if (!tabById(t.id)) return
+  if (command) viewFor(t).queueInput(command + '\r')
+  const split = validSplit()
+  if (t.id === ws.activeTabId || split?.a === t.id || split?.b === t.id) viewFor(t)
+  layout()
+  save()
+  render()
+  updateBadge()
+}
+
+/** Abas trocando de conta agora: apertar o atalho duas vezes não reabre duas vezes. */
+const switching = new Set<string>()
+
+/**
+ * O ambiente de um shell não muda depois de aberto: trocar de conta reabre o terminal da aba. Com o
+ * Claude aberto, ele volta na conta nova, na mesma conversa (ou numa nova, se a opção estiver desligada).
+ */
+async function switchAccount(id: string, profileId: string): Promise<void> {
+  const t = tabById(id)
+  if (!t || switching.has(id)) return
+  const from = profileFor(t)
+  const to = profileOf(settings.profiles, profileId)
+  if (from.id === to.id) return
+  const r = rt.get(id)
+  const claude = isClaude(id)
+  const sessionId = claude && settings.carryConversation ? r?.info?.sessionId : undefined
+  const program = !claude && r?.process && r.process !== shellName() && r.process !== 'login' ? r.process : undefined
+  const busy = claude && (r?.status === 'working' || r?.status === 'waiting' || !!r?.background?.length)
+  switching.add(id)
+  try {
+    // Só pergunta quando há o que perder: o Claude parado com a conversa indo junto troca direto.
+    if (busy || program || (claude && !sessionId)) {
+      const ok = await api.confirm({
+        message: `Reabrir a aba na conta “${to.name}”?`,
+        detail: program
+          ? `O programa ${program} será encerrado.`
+          : sessionId
+            ? 'O Claude desta aba está trabalhando e será interrompido. A conversa continua na conta nova.'
+            : `O Claude desta aba será encerrado. A conversa continua guardada na conta “${from.name}”.`,
+        ok: 'Reabrir aba'
+      })
+      if (!ok || !tabById(id)) return
+    }
+    let carried = false
+    await restartTab(t, to.id, async () => {
+      if (!claude) return undefined
+      carried = !!sessionId && (await api.carrySession(sessionId, from.id, to.id))
+      return carried ? `claude --resume ${sessionId}` : 'claude'
+    })
+    toast(carried ? `Conversa retomada na conta ${to.name}` : `Aba reaberta na conta ${to.name}`)
+  } finally {
+    switching.delete(id)
+  }
+}
+
+/** ⌘⇧A: passa a aba ativa para a próxima conta (com duas, vai e volta). */
+function cycleAccount(): void {
+  const t = activeTab()
+  if (!t) return
+  if (!multiAccount()) return showAccounts()
+  const next = (settings.profiles.indexOf(profileFor(t)) + 1) % settings.profiles.length
+  void switchAccount(t.id, settings.profiles[next].id)
+}
+
+async function removeAccount(p: Profile): Promise<boolean> {
+  const tabs = ws.tabs.filter((t) => t.profileId === p.id)
+  const reopen = tabs.length
+    ? `${tabs.length === 1 ? 'A aba dela reabre' : `As ${tabs.length} abas dela reabrem`} na conta padrão, e o que estiver rodando é encerrado. `
+    : ''
+  const ok = await api.confirm({
+    message: `Remover a conta “${p.name}”?`,
+    detail: `${reopen}A pasta ${p.dir} não é apagada: o login e as conversas continuam nela.`,
+    ok: 'Remover conta'
+  })
+  if (!ok) return false
+  updateSettings({ profiles: settings.profiles.filter((x) => x.id !== p.id) })
+  ws.folderProfiles = Object.fromEntries(Object.entries(ws.folderProfiles ?? {}).filter(([, id]) => id !== p.id))
+  // As conversas dessa conta não existem em outra: a aba fechada reabre só o shell.
+  ws.closedTabs = ws.closedTabs?.map((c) => (c.profileId === p.id ? { ...c, profileId: undefined, sessionId: undefined, claude: undefined } : c))
+  quotas.delete(p.id)
+  for (const t of tabs) await restartTab(t, DEFAULT_PROFILE_ID)
+  save()
+  render()
+  return true
+}
+
+const accountsOptions = (): AccountsOptions => ({
+  get: () => settings,
+  update: updateSettings,
+  home: info.home,
+  rules: () => ws.folderProfiles ?? {},
+  setRule: setFolderRule,
+  login: (p) => {
+    closeSettings()
+    void newTab({ cwd: info.home, command: 'claude /login', profileId: p.id })
+  },
+  remove: removeAccount
+})
+
+/** Menu do botão de conta, no cabeçalho. */
+async function accountMenu(t: TabInfo): Promise<void> {
+  const current = profileFor(t)
+  const project = projectOf(t)
+  const items: ContextMenuItem[] = settings.profiles.map((p) => ({
+    id: `account:${p.id}`,
+    label: logins[p.id]?.email ? `${p.name} — ${logins[p.id].email}` : p.name,
+    checked: p.id === current.id
+  }))
+  items.push({ type: 'separator' })
+  if (project && ws.folderProfiles?.[project.path] !== current.id)
+    items.push({ id: 'rule', label: `Usar sempre “${current.name}” em ${project.name}` })
+  items.push({ id: 'manage', label: 'Gerenciar contas…' })
+  const pick = await api.popupMenu(items)
+  if (pick === 'rule' && project) {
+    setFolderRule(project.path, current.id)
+    toast(`Abas novas em ${project.name} abrem na conta ${current.name}`)
+  }
+  if (pick === 'manage') showAccounts()
+  if (pick?.startsWith('account:')) void switchAccount(t.id, pick.slice('account:'.length))
+}
+
+/** Botão com a conta da aba ativa e, se a pasta pede outra, o aviso. */
+function accountControls(t: TabInfo): HTMLElement | null {
+  if (!multiAccount()) return null
+  const current = profileFor(t)
+  const expected = ruleProfile(rt.get(t.id)?.cwd ?? t.cwd)
+  const email = logins[current.id]?.email
+  return h(
+    'div',
+    { class: 'account-controls' },
+    expected && expected.id !== current.id
+      ? h(
+          'button',
+          {
+            class: 'account-warning',
+            title: `Esta pasta está marcada para a conta ${expected.name}. Clique para reabrir a aba nela.`,
+            onclick: () => void switchAccount(t.id, expected.id)
+          },
+          `Pasta da conta ${expected.name}`
+        )
+      : null,
+    h(
+      'button',
+      {
+        class: 'account-button',
+        style: `--account:${current.color}`,
+        title: `Conta do Claude desta aba${email ? `: ${email}` : ''} (${isMac() ? '⌘⇧A' : 'Ctrl+Shift+A'} troca)`,
+        'aria-haspopup': 'menu',
+        onclick: () => void accountMenu(t)
+      },
+      h('span', { class: 'dot' }),
+      current.name,
+      icon('chevron', 12)
+    )
+  )
+}
+
 // ---------- abas ----------
 
 function viewFor(t: TabInfo): TerminalView {
@@ -123,7 +327,7 @@ function viewFor(t: TabInfo): TerminalView {
         render()
       }
     }
-  })
+  }, t.profileId)
   v.attach(terminalsEl)
   views.set(t.id, v)
   return v
@@ -179,7 +383,7 @@ function activate(id: string): void {
  * (como no iTerm), senão a pasta pessoal. O grupo é o repositório git dessa pasta.
  */
 async function newTab(
-  opts: { cwd?: string; projectId?: string; command?: string; customName?: string; activate?: boolean } = {}
+  opts: { cwd?: string; projectId?: string; command?: string; customName?: string; activate?: boolean; profileId?: string } = {}
 ): Promise<TabInfo> {
   const active = activeTab()
   const cwd =
@@ -187,7 +391,11 @@ async function newTab(
     ws.projects.find((p) => p.id === opts.projectId)?.path ??
     (active ? (rt.get(active.id)?.cwd ?? active.cwd) : undefined) ??
     info.home
-  const t: TabInfo = { id: uid(), projectId: '', cwd, customName: opts.customName }
+  // Conta: a pedida; senão a da pasta; senão a das abas de onde a nova sai (o grupo do +, ou a aba ativa no ⌘T).
+  const siblings = new Set(ws.tabs.filter((x) => x.projectId === opts.projectId).map((x) => profileFor(x).id))
+  const inherited = opts.projectId ? (siblings.size === 1 ? [...siblings][0] : undefined) : opts.cwd ? undefined : active?.profileId
+  const profileId = storedProfile(profileOf(settings.profiles, opts.profileId ?? ruleProfile(cwd)?.id ?? inherited).id)
+  const t: TabInfo = { id: uid(), projectId: '', cwd, customName: opts.customName, profileId }
   await placeTab(t, cwd)
   ws.tabs.push(t)
   if (opts.command) viewFor(t).queueInput(opts.command + '\r')
@@ -206,7 +414,7 @@ async function toggleSplit(): Promise<void> {
   }
   const cur = activeTab()
   if (!cur) return
-  const other = await newTab({ cwd: rt.get(cur.id)?.cwd ?? cur.cwd, activate: false })
+  const other = await newTab({ cwd: rt.get(cur.id)?.cwd ?? cur.cwd, activate: false, profileId: profileFor(cur).id })
   splitWith(cur.id, other.id)
 }
 
@@ -263,6 +471,7 @@ function rememberClosed(id: string): void {
     cwd: r?.cwd ?? t.cwd ?? projectOf(t)?.path ?? info.home,
     title: tabLabel(t),
     customName: t.customName,
+    profileId: t.profileId,
     sessionId,
     claude: claude && !sessionId ? true : undefined,
     closedAt: Date.now()
@@ -278,7 +487,8 @@ function reopenClosed(c: ClosedTab): void {
   const open = c.sessionId ? ws.tabs.find((t) => rt.get(t.id)?.info?.sessionId === c.sessionId) : undefined
   if (open) return activate(open.id)
   const command = c.sessionId ? `claude --resume ${c.sessionId}` : c.claude ? 'claude --continue' : undefined
-  void newTab({ cwd: c.cwd, command, customName: c.customName })
+  // A conversa só existe na conta em que a aba estava.
+  void newTab({ cwd: c.cwd, command, customName: c.customName, profileId: c.profileId ?? DEFAULT_PROFILE_ID })
 }
 
 /** ⌘⌥T: as abas fechadas, da mais recente para a mais antiga; Enter reabre a última. */
@@ -290,7 +500,7 @@ function openClosedTabs(): void {
       id: `closed:${i}:${c.closedAt}`,
       section: 'Abas fechadas',
       title: c.title,
-      subtitle: [`fechada ${ago(c.closedAt)}`, tilde(c.cwd), claude ? 'reabre a conversa do Claude' : undefined].filter(Boolean).join(' · '),
+      subtitle: [`fechada ${ago(c.closedAt)}`, tilde(c.cwd), multiAccount() ? profileOf(settings.profiles, c.profileId).name : undefined, claude ? 'reabre a conversa do Claude' : undefined].filter(Boolean).join(' · '),
       icon: claude ? 'claude' : 'shell',
       keywords: `reabrir ${c.sessionId ?? ''}`,
       run: () => reopenClosed(c)
@@ -489,7 +699,8 @@ function notify(t: TabInfo, status: ClaudeStatus): void {
   if (document.hasFocus() && t.id === ws.activeTabId) return
   api.requestAttention()
   const project = projectOf(t)
-  const n = new Notification(`${project?.name ?? ''} · ${tabLabel(t)}`, {
+  const account = multiAccount() ? ` · ${profileFor(t).name}` : ''
+  const n = new Notification(`${project?.name ?? ''} · ${tabLabel(t)}${account}`, {
     body: status === 'waiting' ? 'O Claude está esperando você.' : 'O Claude terminou.',
     silent: status === 'done'
   })
@@ -500,14 +711,17 @@ function notify(t: TabInfo, status: ClaudeStatus): void {
 }
 
 function setInfo(id: string, info: ClaudeInfo): void {
-  if (!tabById(id)) return
+  const t = tabById(id)
+  if (!t) return
   const r = runtime(id)
   const defined = Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)) as ClaudeInfo
   r.info = { ...r.info, ...defined, at: Date.now() }
   if (info.fiveH !== undefined || info.sevenD !== undefined) {
+    const key = profileFor(t).id
+    const quota = quotas.get(key) ?? {}
     const next = { fiveH: info.fiveH ?? quota.fiveH, sevenD: info.sevenD ?? quota.sevenD }
     if (next.fiveH !== quota.fiveH || next.sevenD !== quota.sevenD) {
-      quota = next
+      quotas.set(key, next)
       renderQuota()
     }
   }
@@ -601,7 +815,7 @@ function openMainPalette(): void {
       id: `tab:${t.id}`,
       section: 'Abas',
       title: tabLabel(t),
-      subtitle: [p?.name, statusText(t.id) || (r?.cwd ? tilde(r.cwd) : undefined)].filter(Boolean).join(' · '),
+      subtitle: [p?.name, multiAccount() ? profileFor(t).name : undefined, statusText(t.id) || (r?.cwd ? tilde(r.cwd) : undefined)].filter(Boolean).join(' · '),
       icon: isClaude(t.id) ? 'claude' : 'shell',
       hint: t.id === ws.activeTabId ? 'atual' : undefined,
       run: () => activate(t.id)
@@ -630,6 +844,15 @@ function openMainPalette(): void {
     ['Configurações', 'gear', k('⌘,', 'Ctrl+,'), toggleSettings, 'preferências opacidade desfoque fonte'],
     ['Fechar aba', 'close', k('⌘W', 'Ctrl+Shift+W'), () => ws.activeTabId && void requestCloseTab(ws.activeTabId)]
   ]
+  const current = activeTab()
+  if (multiAccount())
+    for (const p of settings.profiles) {
+      actions.push([`Nova sessão do Claude na conta ${p.name}`, 'claude', undefined, () => void newTab({ command: 'claude', profileId: p.id }), 'login perfil'])
+      if (current && profileFor(current).id !== p.id)
+        actions.push([`Mudar esta aba para a conta ${p.name}`, 'account', undefined, () => void switchAccount(current.id, p.id), 'trocar login perfil'])
+    }
+  actions.push(['Contas do Claude…', 'account', undefined, showAccounts, 'login perfil pessoal corporativo trabalho'])
+
   for (const [title, ic, hint, run, keywords] of actions)
     items.push({ id: `act:${title}`, section: 'Ações', title, icon: ic, hint: hint || undefined, run, keywords })
 
@@ -667,14 +890,14 @@ function openResume(dirs?: string[], label?: string): void {
         id: `session:${s.id}`,
         section: `Conversas em ${where}`,
         title: s.title,
-        subtitle: [ago(s.mtime), s.branch, s.cwd !== p?.path ? tilde(s.cwd) : undefined].filter(Boolean).join(' · '),
+        subtitle: [multiAccount() ? profileOf(settings.profiles, s.profileId).name : undefined, ago(s.mtime), s.branch, s.cwd !== p?.path ? tilde(s.cwd) : undefined].filter(Boolean).join(' · '),
         icon: 'history',
         hint: openBySession.has(s.id) ? 'aberta' : undefined,
         keywords: s.id,
         run: () => {
           const open = openBySession.get(s.id)
           if (open) activate(open)
-          else void newTab({ cwd: s.cwd, command: `claude --resume ${s.id}` })
+          else void newTab({ cwd: s.cwd, command: `claude --resume ${s.id}`, profileId: s.profileId })
         }
       })
     )
@@ -807,6 +1030,9 @@ function renderSidebar(force = false): void {
       // Com várias abas no grupo, a branch ao lado do nome parece ser de uma delas: fica só no título (e no cabeçalho da aba).
       const showBranch = !!branch && tabs.length === 1
       const isRenaming = renaming?.kind === 'project' && renaming.id === p.id
+      // Grupo todo numa conta: uma etiqueta no título. Misturado: uma em cada aba.
+      const accounts = new Set(tabs.map((t) => profileFor(t).id))
+      const groupAccount = multiAccount() && accounts.size === 1 ? profileFor(tabs[0]) : undefined
 
       const section: HTMLElement = h(
         'section',
@@ -847,7 +1073,8 @@ function renderSidebar(force = false): void {
                   save()
                 })
               : h('span', { class: 'project-name' }, p.name),
-            showBranch ? h('span', { class: 'project-branch mono' }, branch) : null
+            showBranch ? h('span', { class: 'project-branch mono' }, branch) : null,
+            groupAccount ? accountTag(groupAccount) : null
           ),
           h(
             'button',
@@ -855,7 +1082,7 @@ function renderSidebar(force = false): void {
             icon('plus', 14)
           )
         ),
-        h('div', { class: 'tabs' }, ...shown.map((t) => tabRow(t, keyOf.get(t.id))))
+        h('div', { class: 'tabs' }, ...shown.map((t) => tabRow(t, keyOf.get(t.id), multiAccount() && !groupAccount)))
       )
       return section
     })
@@ -904,7 +1131,7 @@ function setupMarquees(): void {
   }
 }
 
-function tabRow(t: TabInfo, key?: number): HTMLElement {
+function tabRow(t: TabInfo, key?: number, showAccount = false): HTMLElement {
   const r = rt.get(t.id)
   const active = t.id === ws.activeTabId
   const claude = isClaude(t.id)
@@ -924,7 +1151,8 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
   const row: HTMLElement = h(
     'div',
     {
-      class: `tab${active ? ' active' : ''}${inSplit && !active ? ' paired' : ''}`,
+      class: `tab${active ? ' active' : ''}${inSplit && !active ? ' paired' : ''}${multiAccount() ? ' has-account' : ''}`,
+      style: multiAccount() ? `--account:${profileFor(t).color}` : undefined,
       draggable: !isRenaming,
       ondragstart: (e: DragEvent) => startDrag(e, 'tab', t.id),
       ondragend: endDrag,
@@ -960,6 +1188,7 @@ function tabRow(t: TabInfo, key?: number): HTMLElement {
           : h('span', { class: 'tab-name', title: label }, h('span', { class: 'marquee' }, label)),
         sub
       ),
+      showAccount ? accountInitial(profileFor(t)) : null,
       inSplit ? h('span', { class: 'tab-split', title: 'Na tela dividida' }, icon('split', 12)) : null,
       key ? h('span', { class: 'tab-key mono' }, isMac() ? `⌘${key}` : `Alt+${key}`) : null
     ),
@@ -1031,8 +1260,14 @@ function renderQuota(): void {
       h('span', { class: 'meter-bar' }, h('span', { style: `width:${Math.min(100, pct)}%` })),
       ` ${Math.round(pct)}%`
     )
+  // As cotas são as da conta da aba ativa.
+  const account = profileFor(activeTab())
+  const quota = quotas.get(account.id) ?? {}
   if (quota.fiveH !== undefined) parts.push(meter('5h', quota.fiveH))
   if (quota.sevenD !== undefined) parts.push(meter('7d', quota.sevenD))
+  // Um ponto na cor da conta, para saber de quem são as cotas.
+  if (multiAccount()) parts[0]?.prepend(h('span', { class: 'dot', style: `color:${account.color}` }))
+  quotaEl.title = `Cotas da conta ${multiAccount() ? account.name : 'do Claude'}: janela de 5 horas e de 7 dias`
   quotaEl.replaceChildren(...parts)
 }
 
@@ -1105,6 +1340,7 @@ function renderHeader(): void {
       h('div', { class: 'header-meta mono' }, meta)
     ),
     claudeChips(r) ?? "",
+    accountControls(t) ?? "",
     actions
   )
   document.title = `${project?.name ?? 'Baton'} — ${tabLabel(t)}`
@@ -1160,11 +1396,15 @@ async function tabMenu(t: TabInfo): Promise<void> {
     { id: 'duplicate', label: 'Nova aba na mesma pasta' },
     { id: 'split', label: 'Abrir ao lado da aba atual' },
     ...(t.customName ? [{ id: 'auto', label: 'Voltar ao nome automático' }] : []),
+    ...(multiAccount()
+      ? [{ label: 'Conta do Claude', submenu: settings.profiles.map((p) => ({ id: `account:${p.id}`, label: p.name, checked: p.id === profileFor(t).id })) }]
+      : []),
     { type: 'separator' },
     { id: 'close', label: 'Fechar aba' }
   ])
+  if (pick?.startsWith('account:')) void switchAccount(t.id, pick.slice('account:'.length))
   if (pick === 'rename') startRename('tab', t.id)
-  if (pick === 'duplicate') void newTab({ cwd: rt.get(t.id)?.cwd ?? t.cwd })
+  if (pick === 'duplicate') void newTab({ cwd: rt.get(t.id)?.cwd ?? t.cwd, profileId: profileFor(t).id })
   if (pick === 'split' && ws.activeTabId && ws.activeTabId !== t.id) splitWith(ws.activeTabId, t.id)
   if (pick === 'auto') {
     t.customName = undefined
@@ -1180,11 +1420,23 @@ async function projectMenu(p: Project): Promise<void> {
     { id: 'claude', label: 'Nova sessão do Claude aqui' },
     { id: 'resume', label: 'Retomar sessão do Claude aqui…' },
     { type: 'separator' },
+    ...(multiAccount()
+      ? [
+          {
+            label: 'Conta desta pasta',
+            submenu: [
+              { id: 'rule:', label: 'Sem conta fixa', checked: !ws.folderProfiles?.[p.path] },
+              ...settings.profiles.map((a) => ({ id: `rule:${a.id}`, label: a.name, checked: ws.folderProfiles?.[p.path] === a.id }))
+            ]
+          }
+        ]
+      : []),
     { id: 'rename', label: 'Renomear grupo' },
     { id: 'reveal', label: isMac() ? 'Mostrar no Finder' : 'Mostrar na pasta' },
     { type: 'separator' },
     { id: 'close', label: 'Fechar todas as abas' }
   ])
+  if (pick?.startsWith('rule:')) setFolderRule(p.path, pick.slice('rule:'.length) || null)
   if (pick === 'new') void newTab({ projectId: p.id })
   if (pick === 'claude') void newTab({ projectId: p.id, command: 'claude' })
   if (pick === 'resume') openResume([p.path], p.name)
@@ -1213,6 +1465,10 @@ function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch }
   void api.setSettings(settings)
   applySettings()
+  if (patch.profiles) {
+    render()
+    void refreshLogins()
+  }
 }
 
 function applySidebar(): void {
@@ -1234,7 +1490,12 @@ function toggleSettings(): void {
     activeView()?.focus()
     return
   }
-  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings })
+  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings, accounts: accountsOptions() })
+}
+
+function showAccounts(): void {
+  closeSettings()
+  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings, accounts: accountsOptions(), showAccounts: true })
 }
 
 // ---------- miscelânea ----------
@@ -1269,6 +1530,8 @@ function handleMenu(cmd: MenuCommand): void {
       return openResume()
     case 'closed-tabs':
       return openClosedTabs()
+    case 'switch-account':
+      return cycleAccount()
     case 'focus-next-pane':
       return cyclePane(1)
     case 'focus-prev-pane':
@@ -1437,6 +1700,8 @@ async function init(): Promise<void> {
   window.addEventListener('focus', syncFocus)
   window.addEventListener('blur', syncFocus)
   syncFocus()
+  window.addEventListener('focus', () => void refreshLogins())
+  void refreshLogins()
 }
 
 void init()

@@ -20,5 +20,6 @@ Terminal em Electron para orquestrar sessões do Claude Code. Interface e textos
 - Com o mouse capturado pelo programa (Claude Code em tela cheia), o xterm não ativa links; `terminal.ts` intercepta o clique sobre um link já encontrado (`linkCache`).
 - Um contexto WebGL por aba visível; a aba escondida descarta o seu (o Chromium limita uns 16 contextos).
 - Os hooks do Claude ficam em `~/.claude/settings.json`, marcados pela string `BATON_TAB_ID`. A instalação e a remoção só mexem nas entradas com essa marca.
+- Contas do Claude: a padrão nunca define `CLAUDE_CONFIG_DIR` (definir `~/.claude` explicitamente não é o mesmo que deixar sem). As outras são pastas passadas ao shell no spawn; trocar a conta de uma aba reinicia o terminal dela.
 - No Mac, `⌘ + tecla` nunca chega ao shell (`handleKey` em `terminal.ts`); os atalhos do app são do menu (`menu.ts`). No Linux, os atalhos levam `Shift` para não roubar `Ctrl+T`, `Ctrl+W` etc. do terminal.
 - Animação contínua (spinner liso, letreiro sem fim) faz a janela transparente redesenhar a 60 fps: medido, 5 a 10% de CPU com o app parado. Use `steps()` ou animação que termina.

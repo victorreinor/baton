@@ -17,7 +17,7 @@ interface Session {
 }
 
 /** Variáveis do Electron que não devem vazar para o shell do usuário. */
-function shellEnv(extra: Record<string, string>): Record<string, string> {
+function shellEnv(extra: Record<string, string | undefined>): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue
@@ -28,7 +28,12 @@ function shellEnv(extra: Record<string, string>): Record<string, string> {
   env.TERM = 'xterm-256color'
   env.COLORTERM = 'truecolor'
   env.TERM_PROGRAM = 'Baton'
-  return { ...env, ...extra }
+  // Um valor undefined apaga a variável herdada.
+  for (const [k, v] of Object.entries(extra)) {
+    if (v === undefined) delete env[k]
+    else env[k] = v
+  }
+  return env
 }
 
 export class PtyManager {
@@ -40,7 +45,7 @@ export class PtyManager {
     this.poll = setInterval(() => this.pollProcesses(), 1000)
   }
 
-  spawn(id: string, opts: { cwd: string; cols: number; rows: number; shell: string; env: Record<string, string> }): void {
+  spawn(id: string, opts: { cwd: string; cols: number; rows: number; shell: string; env: Record<string, string | undefined> }): void {
     if (this.sessions.has(id)) return
     const shell = opts.shell || process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
     const proc = pty.spawn(shell, ['-l'], {
@@ -56,6 +61,7 @@ export class PtyManager {
 
     // Junta a saída em lotes de ~5 ms: um `cat` de arquivo grande vira poucas mensagens de IPC.
     proc.onData((data) => {
+      if (this.sessions.get(id) !== session) return
       session.buffer += data
       if (!session.flushTimer) {
         session.flushTimer = setTimeout(() => {
@@ -67,8 +73,9 @@ export class PtyManager {
       }
     })
     proc.onExit(({ exitCode }) => {
-      if (session.buffer) this.events.data(id, session.buffer)
       clearTimeout(session.flushTimer)
+      if (this.sessions.get(id) !== session) return
+      if (session.buffer) this.events.data(id, session.buffer)
       this.sessions.delete(id)
       this.events.exit(id, exitCode)
     })
@@ -92,6 +99,7 @@ export class PtyManager {
     const s = this.sessions.get(id)
     if (!s) return
     this.sessions.delete(id)
+    clearTimeout(s.flushTimer)
     try {
       s.proc.kill()
     } catch {

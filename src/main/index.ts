@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, type MenuItemConstructorOptions } from 'electron'
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -10,11 +10,15 @@ import {
   type ContextMenuItem,
   type GitInfo,
   type PlatformInfo,
+  type Profile,
+  type ProfileAccount,
   type Settings,
   type Workspace
 } from '@shared/types'
+import { DEFAULT_PROFILE_ID, profileOf } from '@shared/profiles'
 import { FileWatcher, openFolder, readFile, resolvePaths, writeTextFile } from './files'
-import { installHooks, integrationState, startHookServer, uninstallHooks, type HookServer } from './hooks'
+import { accountOf, configDirOf, carrySession } from './accounts'
+import { installHooks, integrationState, sharesSettings, startHookServer, uninstallHooks, type HookServer } from './hooks'
 import { listSessions } from './sessions'
 import { setBlurRadius } from './blur'
 import { buildMenu } from './menu'
@@ -61,10 +65,29 @@ let confirmingQuit = false
 
 function setSettings(next: Settings): void {
   const blurChanged = next.blurAmount !== settings.blurAmount
+  const before = settings.profiles
   settings = { ...DEFAULT_SETTINGS, ...next }
   settingsStore.write(settings)
+  syncHooks(before, settings.profiles)
   if (blurChanged) applyWindowEffects()
   applyTheme()
+}
+
+const configDirs = () => settings.profiles.map(configDirOf)
+
+/** Conta nova ganha a integração se ela estiver ligada na padrão; conta removida a perde. */
+function syncHooks(before: Profile[], after: Profile[]): void {
+  const added = after.filter((p) => !before.some((b) => b.id === p.id))
+  const removed = before.filter((b) => !after.some((p) => p.id === b.id))
+  if (!added.length && !removed.length) return
+  const main = configDirOf(profileOf(after, DEFAULT_PROFILE_ID))
+  try {
+    for (const p of removed) if (!sharesSettings(configDirOf(p), main)) uninstallHooks(configDirOf(p))
+    if (integrationState([main]) === 'on') for (const p of added) installHooks(configDirOf(p))
+  } catch (err) {
+    // Um settings.json inválido na outra conta: o painel mostra "desatualizada" e deixa tentar de novo.
+    console.error('Integração das contas:', err)
+  }
 }
 
 /** O tema do app também vale para o desfoque, as caixas de diálogo e o prefers-color-scheme da janela. */
@@ -212,13 +235,20 @@ function registerIpc(): void {
   ipcMain.handle('workspace:get', () => workspaceStore.read())
   ipcMain.on('workspace:set', (_e, ws: Workspace) => workspaceStore.write(ws))
 
-  ipcMain.on('pty:spawn', (_e, id: string, cwd: string, cols: number, rows: number) => {
+  ipcMain.on('pty:spawn', (_e, id: string, cwd: string, cols: number, rows: number, profileId?: string) => {
+    const profile = profileOf(settings.profiles, profileId)
+    // Com uma conta só, o ambiente fica como veio. Com mais, a padrão não herda a pasta de outra
+    // (acontece ao abrir o Baton de dentro de uma aba de outra conta).
+    const account =
+      settings.profiles.length > 1
+        ? { CLAUDE_CONFIG_DIR: profile.id === DEFAULT_PROFILE_ID ? undefined : configDirOf(profile) }
+        : {}
     ptys.spawn(id, {
       cwd,
       cols,
       rows,
       shell: settings.shell,
-      env: { BATON_TAB_ID: id, BATON_PORT: String(hookServer.port), BATON_TOKEN: hookServer.token }
+      env: { ...account, BATON_TAB_ID: id, BATON_PORT: String(hookServer.port), BATON_TOKEN: hookServer.token }
     })
   })
   ipcMain.on('pty:write', (_e, id: string, data: string) => ptys.write(id, data))
@@ -266,13 +296,15 @@ function registerIpc(): void {
   ipcMain.handle('menu:popup', (_e, items: ContextMenuItem[]) => {
     return new Promise<string | null>((resolve) => {
       let picked: string | null = null
-      const menu = Menu.buildFromTemplate(
-        items.map((it) =>
-          it.type === 'separator'
-            ? { type: 'separator' }
-            : { label: it.label, enabled: it.enabled !== false, click: () => (picked = it.id ?? null) }
-        )
-      )
+      const template = (list: ContextMenuItem[]): MenuItemConstructorOptions[] =>
+        list.map((it) => {
+          if (it.type === 'separator') return { type: 'separator' }
+          const base = { label: it.label, enabled: it.enabled !== false }
+          if (it.submenu) return { ...base, submenu: template(it.submenu) }
+          const click = () => (picked = it.id ?? null)
+          return it.checked === undefined ? { ...base, click } : { ...base, type: 'checkbox', checked: it.checked, click }
+        })
+      const menu = Menu.buildFromTemplate(template(items))
       menu.popup({ window: win ?? undefined, callback: () => setTimeout(() => resolve(picked), 0) })
     })
   })
@@ -297,16 +329,24 @@ function registerIpc(): void {
     else app.setBadgeCount(Number(text) || 0)
   })
 
-  ipcMain.handle('claude:hooks-installed', () => integrationState())
+  ipcMain.handle('claude:hooks-installed', () => integrationState(configDirs()))
   ipcMain.handle('claude:install-hooks', () => {
-    installHooks()
-    return integrationState()
+    for (const dir of configDirs()) installHooks(dir)
+    return integrationState(configDirs())
   })
   ipcMain.handle('claude:uninstall-hooks', () => {
-    uninstallHooks()
-    return integrationState()
+    for (const dir of configDirs()) uninstallHooks(dir)
+    return integrationState(configDirs())
   })
-  ipcMain.handle('claude:sessions', (_e, dirs: string[]) => listSessions(dirs))
+  ipcMain.handle('claude:sessions', (_e, dirs: string[]) =>
+    listSessions(dirs, settings.profiles.map((p) => ({ id: p.id, configDir: configDirOf(p) })))
+  )
+  ipcMain.handle('claude:carry-session', (_e, sessionId: string, from: string, to: string) =>
+    carrySession(sessionId, profileOf(settings.profiles, from), profileOf(settings.profiles, to)).catch(() => false)
+  )
+  ipcMain.handle('claude:accounts', (): Record<string, ProfileAccount> =>
+    Object.fromEntries(settings.profiles.map((p) => [p.id, accountOf(p)]))
+  )
 }
 
 app.whenReady().then(async () => {

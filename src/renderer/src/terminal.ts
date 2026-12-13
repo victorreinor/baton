@@ -113,7 +113,9 @@ export class TerminalView {
     readonly id: string,
     private projectPath: string,
     settings: Settings,
-    private hooks: TerminalHooks
+    private hooks: TerminalHooks,
+    /** Conta do Claude com que o shell é aberto. */
+    private profileId?: string
   ) {
     this.el = document.createElement('div')
     this.el.className = 'term'
@@ -272,7 +274,7 @@ export class TerminalView {
     this.fitNow()
     if (!this.spawned) {
       this.spawned = true
-      window.baton.spawn(this.id, this.projectPath, this.term.cols, this.term.rows)
+      window.baton.spawn(this.id, this.projectPath, this.term.cols, this.term.rows, this.profileId)
       if (this.pendingInput) {
         window.baton.write(this.id, this.pendingInput)
         this.pendingInput = undefined

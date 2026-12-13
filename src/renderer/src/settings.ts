@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, type IntegrationState, type PlatformInfo, type Settings, type ThemeName } from '@shared/types'
+import { accountsSection, type AccountsOptions } from './account-ui'
 import { h, icon } from './dom'
 
 /** Cor de fundo do tema escuro quando a configuração está vazia (a mesma do --bg do CSS). */
@@ -8,6 +9,9 @@ export interface SettingsPanelOptions {
   info: PlatformInfo
   get(): Settings
   update(patch: Partial<Settings>): void
+  accounts: AccountsOptions
+  /** Abre já rolado até as contas. */
+  showAccounts?: boolean
 }
 
 let open: HTMLElement | null = null
@@ -264,6 +268,10 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
       toggle('set-confirm-quit', s.confirmQuit, (v) => opts.update({ confirmQuit: v }))
     ),
 
+    h('h3', { id: 'set-accounts-title', style: 'scroll-margin-top:80px' }, 'Contas do Claude'),
+    accountsSection(opts.accounts),
+    row('set-carry', 'Continuar a conversa ao trocar de conta', `Com o Claude aberto, trocar a conta da aba (${opts.info.platform === 'darwin' ? '⌘⇧A' : 'Ctrl+Shift+A'}) reabre a mesma conversa na conta nova. A conversa é copiada para o histórico dela.`, toggle('set-carry', s.carryConversation, (v) => opts.update({ carryConversation: v }))),
+
     h('h3', {}, 'Claude Code'),
     h(
       'div',
@@ -275,7 +283,7 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
         h(
           'small',
           {},
-          'Adiciona hooks em ~/.claude/settings.json para cada aba mostrar se o Claude está trabalhando, esperando você ou terminou, e passa a sua barra de status por um script do Baton (~/.claude/baton/statusline.sh) que copia o modelo, o effort, o contexto e as cotas para a aba. A sua barra continua igual no terminal. Fora do Baton nada muda. Antes de alterar, o arquivo é copiado para settings.json.baton-backup.'
+          'Adiciona hooks no settings.json de cada conta (o da padrão é ~/.claude/settings.json) para cada aba mostrar se o Claude está trabalhando, esperando você ou terminou, e passa a sua barra de status por um script do Baton (~/.claude/baton/statusline.sh) que copia o modelo, o effort, o contexto e as cotas para a aba. A sua barra continua igual no terminal. Fora do Baton nada muda. Antes de alterar, o arquivo é copiado para settings.json.baton-backup.'
         )
       ),
       h('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:12px' }, hookStatus, hookButton)
@@ -300,4 +308,5 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
   root.append(backdrop)
   open = backdrop
   ;(panel.querySelector('input,select,button') as HTMLElement | null)?.focus()
+  if (opts.showAccounts) panel.querySelector('#set-accounts-title')?.scrollIntoView()
 }

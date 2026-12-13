@@ -70,6 +70,7 @@ E continua sendo o seu terminal: o mesmo `zsh`, o mesmo tema, os mesmos aliases.
 - **Próxima sessão esperando você** (<kbd>⌘J</kbd>). Pula para a próxima aba em que o Claude está esperando você; sem nenhuma, para a próxima que terminou.
 - **Retomar conversas antigas** (<kbd>⌘⇧T</kbd>). Lista as conversas do Claude na pasta da aba (nome do `/rename` ou título gerado, branch e quando foi) e reabre com `claude --resume` numa aba nova. A que já está aberta numa aba só é ativada.
 - **Modelo, effort, contexto e cotas.** Cada aba do Claude mostra o modelo, o effort, o contexto usado e a duração da sessão. As cotas de 5 horas e 7 dias da conta ficam no rodapé da barra lateral.
+- **Várias contas do Claude.** Trabalho e pessoal ao mesmo tempo, cada aba com o seu login. Veja [Contas do Claude](#-contas-do-claude).
 - **Nome da sessão na aba.** Numa aba com o Claude, o nome é o da sessão (o que você der com `/rename`, ou o título que o Claude cria sozinho); nas outras, o programa que está rodando (`vim`, `python`…). Um nome dado com dois cliques na aba tem prioridade. Nome comprido rola como letreiro na aba ativa e na que está sob o mouse.
 
 ### Abas e organização
@@ -137,6 +138,28 @@ A integração adiciona hooks em `~/.claude/settings.json` e passa a sua barra d
 Cada aba recebe `BATON_TAB_ID`, `BATON_PORT` e `BATON_TOKEN` no ambiente. Os hooks mandam o evento do Claude (`UserPromptSubmit`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`, `SessionEnd`) para um servidor HTTP do Baton que só escuta em `127.0.0.1`. Fora do Baton essas variáveis não existem, e o hook sai sem fazer nada.
 
 Para desfazer, clique em **Remover integração**: os hooks saem e a sua barra de status volta a ser a original.
+
+</details>
+
+## 👥 Contas do Claude
+
+Em **Configurações** → **Contas do Claude**, clique em **Adicionar conta** e depois em **Entrar**, que abre uma aba com o `/login` daquela conta. A conta que você já usa é a padrão.
+
+- **Por pasta.** Adicione pastas a uma conta (ou clique com o botão direito no grupo → **Conta desta pasta**): as abas abertas nelas, e nas pastas abaixo, já começam nessa conta.
+- **Por aba.** O botão com o nome da conta, no cabeçalho, troca a conta da aba. Trocar reabre o terminal na mesma pasta, porque o ambiente de um shell não muda depois de aberto.
+- **Troca rápida** (<kbd>⌘⇧A</kbd>, ou <kbd>Ctrl+Shift+A</kbd> no Linux). Passa a aba para a próxima conta, sem logout. Com o Claude aberto, ele volta na mesma conversa, que é copiada para o histórico da conta nova. Dá para desligar em **Continuar a conversa ao trocar de conta**.
+- **Aviso.** Se a aba estiver numa conta diferente da marcada para a pasta, o cabeçalho avisa.
+
+<details>
+<summary><b>Como funciona</b></summary>
+
+<br>
+
+Cada conta extra é uma pasta de configuração (por exemplo, `~/.claude-pessoal`), passada ao shell da aba em `CLAUDE_CONFIG_DIR`. Por isso login, histórico, `CLAUDE.md`, skills e MCPs são separados por conta. A conta padrão usa `~/.claude`, sem a variável. A integração de status é instalada em todas.
+
+Se o seu `.zshrc` exporta `CLAUDE_CONFIG_DIR`, ele passa por cima da escolha do Baton. Uma `ANTHROPIC_API_KEY` no ambiente também pode ter prioridade sobre o login.
+
+Remover uma conta não apaga a pasta dela.
 
 </details>
 

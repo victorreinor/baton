@@ -1,5 +1,4 @@
-import { open, readdir, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ClaudeSession } from '@shared/types'
 
@@ -27,7 +26,7 @@ function textOf(content: unknown): string | undefined {
 }
 
 /** Título (o do /rename, senão o gerado pelo Claude, senão a primeira mensagem), pasta e branch. */
-async function summarize(file: string, size: number): Promise<Omit<ClaudeSession, 'id' | 'mtime'> | null> {
+async function summarize(file: string, size: number): Promise<Omit<ClaudeSession, 'id' | 'mtime' | 'profileId'> | null> {
   const HEAD = 256 * 1024
   const TAIL = 1024 * 1024
   const text =
@@ -72,12 +71,21 @@ async function cachedSummary(file: string, mtime: number, size: number): Promise
   return summary
 }
 
-/** Conversas das pastas pedidas, da mais recente para a mais antiga. */
-export async function listSessions(dirs: string[], limit = 40): Promise<ClaudeSession[]> {
-  const base = join(homedir(), '.claude', 'projects')
-  const files: { file: string; id: string; mtime: number; size: number; dir: string }[] = []
-  for (const dir of new Set(dirs.filter(Boolean))) {
-    const folder = join(base, encode(dir))
+/** Conversas das pastas pedidas em todas as contas, da mais recente para a mais antiga. */
+export async function listSessions(
+  dirs: string[],
+  accounts: { id: string; configDir: string }[],
+  limit = 40
+): Promise<ClaudeSession[]> {
+  const files: { file: string; id: string; mtime: number; size: number; dir: string; profileId: string }[] = []
+  const folders = new Set<string>()
+  const wanted = accounts.flatMap((a) => [...new Set(dirs.filter(Boolean))].map((dir) => ({ ...a, dir })))
+  for (const { id: profileId, configDir, dir } of wanted) {
+    let folder = join(configDir, 'projects', encode(dir))
+    // Contas com o histórico compartilhado (link simbólico) não repetem as conversas.
+    folder = await realpath(folder).catch(() => folder)
+    if (folders.has(folder)) continue
+    folders.add(folder)
     let names: string[]
     try {
       names = await readdir(folder)
@@ -89,7 +97,7 @@ export async function listSessions(dirs: string[], limit = 40): Promise<ClaudeSe
       const file = join(folder, name)
       try {
         const st = await stat(file)
-        files.push({ file, id: name.slice(0, -6), mtime: st.mtimeMs, size: st.size, dir })
+        files.push({ file, id: name.slice(0, -6), mtime: st.mtimeMs, size: st.size, dir, profileId })
       } catch {
         // sumiu
       }
@@ -97,10 +105,14 @@ export async function listSessions(dirs: string[], limit = 40): Promise<ClaudeSe
   }
   files.sort((a, b) => b.mtime - a.mtime)
   const out: ClaudeSession[] = []
+  // Uma conversa levada de uma conta para outra aparece só na cópia mais recente.
+  const seen = new Set<string>()
   for (const f of files) {
     if (out.length >= limit) break
+    if (seen.has(f.id)) continue
+    seen.add(f.id)
     const s = await cachedSummary(f.file, f.mtime, f.size)
-    if (s) out.push({ id: f.id, mtime: f.mtime, ...s, cwd: s.cwd || f.dir })
+    if (s) out.push({ id: f.id, mtime: f.mtime, profileId: f.profileId, ...s, cwd: s.cwd || f.dir })
   }
   return out
 }

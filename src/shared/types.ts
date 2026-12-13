@@ -1,6 +1,22 @@
 export type ThemeName = 'dark' | 'light' | 'system'
 
 
+/** Uma conta do Claude: cada uma tem a própria pasta de configuração (login, histórico, CLAUDE.md). */
+export interface Profile {
+  id: string
+  name: string
+  /** Cor que identifica a conta nas abas, em hex. */
+  color: string
+  /** Pasta do CLAUDE_CONFIG_DIR ("~/..." vale). Vazia só na conta padrão, que usa ~/.claude. */
+  dir: string
+}
+
+/** Quem está logado numa conta, lido do .claude.json dela. Sem e-mail: ninguém. */
+export interface ProfileAccount {
+  email?: string
+  organization?: string
+}
+
 export interface Settings {
   theme: ThemeName
   /** Opacidade do fundo da janela, de 0.3 a 1. O texto fica sempre opaco. */
@@ -21,6 +37,10 @@ export interface Settings {
   confirmCloseTab: boolean
   /** Perguntar antes de sair do app (⌘Q, botão vermelho da janela). */
   confirmQuit: boolean
+  /** Contas do Claude. A primeira é sempre a padrão. */
+  profiles: Profile[]
+  /** Ao trocar a conta de uma aba com o Claude aberto, reabrir na mesma conversa. */
+  carryConversation: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -36,7 +56,9 @@ export const DEFAULT_SETTINGS: Settings = {
   scrollback: 10000,
   shell: '',
   confirmCloseTab: true,
-  confirmQuit: true
+  confirmQuit: true,
+  carryConversation: true,
+  profiles: [{ id: 'default', name: 'Principal', color: '#6ea8fe', dir: '' }]
 }
 
 export interface ConfirmRequest {
@@ -62,6 +84,8 @@ export interface TabInfo {
   cwd?: string
   /** Nome dado pelo usuário. Sem ele, a aba mostra o processo em primeiro plano. */
   customName?: string
+  /** Conta do Claude com que o shell da aba foi aberto. Sem ela, a padrão. */
+  profileId?: string
 }
 
 export interface Workspace {
@@ -75,6 +99,8 @@ export interface Workspace {
   split?: { a: string; b: string }
   /** Abas fechadas, da mais recente para a mais antiga, para reabrir. */
   closedTabs?: ClosedTab[]
+  /** Pasta → conta usada nas abas abertas nela e nas pastas abaixo dela. */
+  folderProfiles?: Record<string, string>
 }
 
 /** Uma aba fechada: a pasta, o nome e a conversa do Claude que estava aberta nela. */
@@ -82,6 +108,7 @@ export interface ClosedTab {
   cwd: string
   title: string
   customName?: string
+  profileId?: string
   /** Conversa do Claude da aba: reabre com `claude --resume`. */
   sessionId?: string
   /** O Claude rodava na aba, mas a conversa não era conhecida (integração desligada): reabre com `claude --continue`. */
@@ -109,6 +136,8 @@ export interface ClaudeSession {
   cwd: string
   branch?: string
   mtime: number
+  /** Conta em que a conversa está guardada. */
+  profileId: string
 }
 
 export type IntegrationState = 'on' | 'off' | 'partial'
@@ -151,6 +180,9 @@ export interface ContextMenuItem {
   label?: string
   type?: 'separator'
   enabled?: boolean
+  /** Item de escolha única: marcado ou não. */
+  checked?: boolean
+  submenu?: ContextMenuItem[]
 }
 
 export type MenuCommand =
@@ -175,6 +207,7 @@ export type MenuCommand =
   | 'split'
   | 'resume'
   | 'closed-tabs'
+  | 'switch-account'
   | 'focus-next-pane'
   | 'focus-prev-pane'
   | `tab-${number}`
