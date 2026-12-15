@@ -3,7 +3,7 @@ import { accountsSection, type AccountsOptions } from './account-ui'
 import { h, icon } from './dom'
 
 /** Cor de fundo do tema escuro quando a configuração está vazia (a mesma do --bg do CSS). */
-const DARK_BG = '#0b0d10'
+const DARK_BG = '#1e1f29'
 
 export interface SettingsPanelOptions {
   info: PlatformInfo
