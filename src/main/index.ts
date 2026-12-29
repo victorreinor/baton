@@ -148,6 +148,8 @@ function createWindow(): void {
     title: 'Baton',
     transparent: true,
     backgroundColor: '#00000000',
+    // Com a janela transparente, a sombra quase dobra o gasto da GPU no Mac enquanto o texto muda.
+    hasShadow: !isMac,
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 16 },
     icon: isMac ? undefined : join(__dirname, '../../build/icons/512x512.png'),

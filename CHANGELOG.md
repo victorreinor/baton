@@ -8,6 +8,7 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 - <kbd>⌘⇧A</kbd> troca a conta da aba sem logout: o Claude volta na conta nova, na mesma conversa (dá para desligar nas configurações).
 - Retomar e reabrir conversas usam a conta em que cada uma está, e as cotas do rodapé são as da conta da aba ativa.
 - O fundo padrão do tema escuro passa a ser `#1e1f29`, um cinza-azulado. Quem escolheu outra cor nas configurações continua com ela.
+- No Mac, a janela não tem mais sombra: com o fundo transparente, ela fazia a GPU gastar bem mais enquanto o Claude trabalhava.
 
 ## 0.5.0 (2026-12-11)
 
