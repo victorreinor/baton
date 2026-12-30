@@ -409,9 +409,9 @@ select:focus-visible {
   flex: none;
 }
 
-/* Oito passos por volta: girar liso redesenha a janela transparente 60 vezes por segundo. */
+/* Quatro passos por segundo: girar liso redesenha a janela transparente 60 vezes por segundo. */
 .spin {
-  animation: spin 1s steps(8) infinite;
+  animation: spin 2s steps(8) infinite;
 }
 
 /* Janela fora de foco: a animação para onde está; o status e o cronômetro continuam valendo. */

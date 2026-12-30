@@ -192,6 +192,8 @@ function createWindow(): void {
   })
   // O macOS pode descartar o desfoque ao sair da tela cheia.
   win.on('leave-full-screen', applyWindowEffects)
+  win.on('focus', () => ptys.setFocused(true))
+  win.on('blur', () => ptys.setFocused(false))
 
   // Links externos abrem no navegador, nunca dentro do app.
   win.webContents.setWindowOpenHandler(({ url }) => {

@@ -4,6 +4,9 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Menos CPU enquanto o Claude escreve: a saída contínua do terminal é redesenhada até 8 vezes por segundo (4 com o Baton fora de foco), em vez de a cada pedaço que chega. Ao digitar ou rolar, a resposta continua imediata.
+- O ícone de "trabalhando" gira mais devagar, com metade dos redesenhos.
+
 ## 0.6.0 (2026-12-29)
 
 - O Baton avisa quando sai uma versão nova: um cartão no pé da barra lateral mostra o que mudou, baixa a atualização e reinicia o app já atualizado. Também dá para procurar em **Baton → Procurar atualizações…**, na paleta e no rodapé das configurações.

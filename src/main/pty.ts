@@ -13,8 +13,26 @@ interface Session {
   proc: pty.IPty
   buffer: string
   flushTimer?: NodeJS.Timeout
+  /** Horários do último pedaço recebido, do último lote enviado e da última tecla. */
+  lastData: number
+  lastFlush: number
+  lastInput: number
   lastProcess: string
 }
+
+/**
+ * Cada lote de saída redesenha a janela transparente inteira. Medido: de 15 para 8 redesenhos por
+ * segundo, a CPU do Baton e a do WindowServer caem quase pela metade. Saída isolada sai na hora; o
+ * limite só segura a contínua, e não vale logo depois de o usuário digitar ou rolar.
+ */
+const FRAME_FOCUSED = 125
+const FRAME_BLURRED = 250
+const INTERACTIVE = 500
+/** Um lote só sai depois de uma pausa na saída, para não mostrar um quadro pela metade (até o limite). */
+const SETTLE = 5
+const SETTLE_MAX = 30
+/** Perguntas ao terminal (posição do cursor, recursos): quem pergunta espera a resposta. */
+const QUERY_RE = /\x1b\[[?>=]?[\d;]*(?:[cn]|\$p)|\x1b\][\d;]+;\?/
 
 /** Variáveis do Electron que não devem vazar para o shell do usuário. */
 function shellEnv(extra: Record<string, string | undefined>): Record<string, string> {
@@ -39,6 +57,7 @@ function shellEnv(extra: Record<string, string | undefined>): Record<string, str
 export class PtyManager {
   private sessions = new Map<string, Session>()
   private poll: NodeJS.Timeout
+  private frame = FRAME_FOCUSED
 
   constructor(private events: PtyEvents) {
     // O nome do processo em primeiro plano (claude, vim, python…) vira o nome da aba.
@@ -56,21 +75,16 @@ export class PtyManager {
       cwd: opts.cwd && existsSync(opts.cwd) ? opts.cwd : homedir(),
       env: shellEnv(opts.env)
     })
-    const session: Session = { proc, buffer: '', lastProcess: '' }
+    const session: Session = { proc, buffer: '', lastData: 0, lastFlush: 0, lastInput: 0, lastProcess: '' }
     this.sessions.set(id, session)
 
-    // Junta a saída em lotes de ~5 ms: um `cat` de arquivo grande vira poucas mensagens de IPC.
     proc.onData((data) => {
       if (this.sessions.get(id) !== session) return
+      const now = Date.now()
+      session.lastData = now
       session.buffer += data
-      if (!session.flushTimer) {
-        session.flushTimer = setTimeout(() => {
-          session.flushTimer = undefined
-          const chunk = session.buffer
-          session.buffer = ''
-          this.events.data(id, chunk)
-        }, 5)
-      }
+      if (data.length < 4096 && QUERY_RE.test(data)) this.schedule(id, session, 0)
+      else if (!session.flushTimer) this.schedule(id, session, this.delay(session, now))
     })
     proc.onExit(({ exitCode }) => {
       clearTimeout(session.flushTimer)
@@ -82,7 +96,39 @@ export class PtyManager {
   }
 
   write(id: string, data: string): void {
-    this.sessions.get(id)?.proc.write(data)
+    const s = this.sessions.get(id)
+    if (!s) return
+    s.lastInput = Date.now()
+    // O que estava segurado sai já: a resposta à tecla não espera o próximo lote.
+    if (s.flushTimer) this.schedule(id, s, SETTLE)
+    s.proc.write(data)
+  }
+
+  /** Fora de foco (gravando, lendo outra janela), a saída contínua é redesenhada menos vezes. */
+  setFocused(focused: boolean): void {
+    this.frame = focused ? FRAME_FOCUSED : FRAME_BLURRED
+  }
+
+  private delay(s: Session, now: number): number {
+    if (now - s.lastInput < INTERACTIVE) return SETTLE
+    return Math.max(SETTLE, s.lastFlush + this.frame - now)
+  }
+
+  private schedule(id: string, s: Session, ms: number, due = Date.now() + ms): void {
+    clearTimeout(s.flushTimer)
+    s.flushTimer = setTimeout(() => {
+      const now = Date.now()
+      if (ms && now - s.lastData < SETTLE && now - due < SETTLE_MAX) this.schedule(id, s, SETTLE, due)
+      else this.flush(id, s)
+    }, ms)
+  }
+
+  private flush(id: string, s: Session): void {
+    s.flushTimer = undefined
+    s.lastFlush = Date.now()
+    const chunk = s.buffer
+    s.buffer = ''
+    if (chunk) this.events.data(id, chunk)
   }
 
   resize(id: string, cols: number, rows: number): void {
