@@ -4,11 +4,8 @@
 set -e
 cd "$(dirname "$0")/.."
 
-npx electron-vite build
-CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dir
-
+sh scripts/build-mac.sh
 app=$(ls -d dist/mac*/Baton.app | head -1)
-codesign --force --deep --sign - "$app"
 
 if pgrep -xq Baton; then
   echo "Feche o Baton antes de instalar (⌘Q) e rode de novo." >&2

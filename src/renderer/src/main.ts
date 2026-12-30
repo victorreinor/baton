@@ -7,6 +7,7 @@ import { EditorPane, loadMonaco } from './editor'
 import { closeSettings, isSettingsOpen, openSettings } from './settings'
 import { closePalette, openPalette, paletteOpen, type PaletteItem } from './palette'
 import { isLightTheme, TerminalView } from './terminal'
+import { checkForUpdate, closeUpdate, openUpdate, setupUpdates, updateCard, updateOpen, updateState } from './update-ui'
 
 const api = window.baton
 
@@ -796,7 +797,20 @@ function toast(text: string): void {
   el.textContent = text
   el.hidden = false
   clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => (el.hidden = true), 1800)
+  toastTimer = window.setTimeout(() => (el.hidden = true), Math.max(1800, text.length * 60))
+}
+
+// ---------- atualização ----------
+
+const showUpdate = () => openUpdate($('settings-root'), () => activeView()?.focus())
+
+/** Procura uma versão nova e mostra o que mudou; sem nenhuma, devolve o que dizer. */
+async function lookForUpdate(): Promise<string | null> {
+  const text = await checkForUpdate()
+  if (text) return text
+  closeSettings()
+  showUpdate()
+  return null
 }
 
 // ---------- paleta de comandos ----------
@@ -841,6 +855,9 @@ function openMainPalette(): void {
     ['Tema escuro', 'theme', undefined, () => updateSettings({ theme: 'dark' }), 'aparência dark'],
     ['Tema claro', 'theme', undefined, () => updateSettings({ theme: 'light' }), 'aparência light'],
     ['Tema do sistema', 'theme', undefined, () => updateSettings({ theme: 'system' }), 'aparência automático'],
+    updateState().version
+      ? [`Atualizar para a versão ${updateState().version}…`, 'download', undefined, showUpdate, 'atualização nova update o que mudou']
+      : ['Procurar atualizações', 'download', undefined, () => void lookForUpdate().then((text) => text && toast(text)), 'versão nova update'],
     ['Configurações', 'gear', k('⌘,', 'Ctrl+,'), toggleSettings, 'preferências opacidade desfoque fonte'],
     ['Fechar aba', 'close', k('⌘W', 'Ctrl+Shift+W'), () => ws.activeTabId && void requestCloseTab(ws.activeTabId)]
   ]
@@ -960,6 +977,7 @@ function buildSidebarFrame(): void {
   sidebarEl.append(
     h('div', { class: 'sidebar-top' }, h('label', { class: 'search' }, icon('search', 14), search)),
     projectsEl,
+    updateCard,
     h(
       'div',
       { class: 'sidebar-foot' },
@@ -1490,12 +1508,12 @@ function toggleSettings(): void {
     activeView()?.focus()
     return
   }
-  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings, accounts: accountsOptions() })
+  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings, accounts: accountsOptions(), checkUpdate: lookForUpdate })
 }
 
 function showAccounts(): void {
   closeSettings()
-  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings, accounts: accountsOptions(), showAccounts: true })
+  openSettings($('settings-root'), { info, get: () => settings, update: updateSettings, accounts: accountsOptions(), checkUpdate: lookForUpdate, showAccounts: true })
 }
 
 // ---------- miscelânea ----------
@@ -1515,6 +1533,7 @@ function showTip(html: string | null, x = 0, y = 0): void {
 
 function handleMenu(cmd: MenuCommand): void {
   if (cmd !== 'settings' && isSettingsOpen()) closeSettings()
+  if (updateOpen()) closeUpdate()
   if (paletteOpen()) {
     closePalette()
     if (cmd === 'palette') return activeView()?.focus()
@@ -1530,6 +1549,8 @@ function handleMenu(cmd: MenuCommand): void {
       return openResume()
     case 'closed-tabs':
       return openClosedTabs()
+    case 'check-update':
+      return void lookForUpdate().then((text) => text && toast(text))
     case 'switch-account':
       return cycleAccount()
     case 'focus-next-pane':
@@ -1624,6 +1645,7 @@ async function init(): Promise<void> {
   })
 
   buildSidebarFrame()
+  setupUpdates(info, showUpdate, toast)
   applySidebar()
   setupDrop()
 

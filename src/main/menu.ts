@@ -22,6 +22,7 @@ export function buildMenu(win: BrowserWindow): void {
             label: app.name,
             submenu: [
               { role: 'about', label: 'Sobre o Baton' },
+              { label: 'Procurar atualizações…', click: send('check-update') },
               { type: 'separator' },
               { label: 'Configurações…', accelerator: 'Cmd+,', click: send('settings') },
               { type: 'separator' },

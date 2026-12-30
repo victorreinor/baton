@@ -24,6 +24,7 @@ import { setBlurRadius } from './blur'
 import { buildMenu } from './menu'
 import { PtyManager } from './pty'
 import { JsonStore } from './store'
+import { Updater } from './updater'
 
 const isMac = process.platform === 'darwin'
 
@@ -59,6 +60,7 @@ const ptys = new PtyManager({
 })
 
 const watcher = new FileWatcher((path) => send('file:changed', path))
+const updater = new Updater((state) => send('update:changed', state))
 const claudeStatus = new Map<string, ClaudeStatus>()
 let quitting = false
 let confirmingQuit = false
@@ -115,15 +117,36 @@ async function confirm(req: ConfirmRequest): Promise<boolean> {
   return ok
 }
 
+/** Aviso das sessões do Claude que seriam interrompidas, ou null. */
+function busyText(): string | null {
+  const busy = [...claudeStatus.values()].filter((s) => s === 'working' || s === 'waiting').length
+  if (!busy) return null
+  return busy === 1 ? 'Uma sessão do Claude ainda está trabalhando ou esperando você.' : `${busy} sessões do Claude ainda estão trabalhando ou esperando você.`
+}
+
+/** Sai, troca o app pela versão baixada e reabre. O botão já é a confirmação, a não ser com o Claude ocupado. */
+async function installUpdate(): Promise<void> {
+  if (confirmingQuit) return
+  const detail = busyText()
+  if (detail) {
+    confirmingQuit = true
+    const ok = await confirm({ message: 'Reiniciar e atualizar agora?', detail, ok: 'Reiniciar e atualizar' }).finally(() => (confirmingQuit = false))
+    if (!ok) return
+  }
+  if (!updater.install()) return
+  quitting = true
+  app.quit()
+}
+
 /** ⌘Q, botão vermelho ou Sair no menu: pergunta antes, se a configuração pedir. */
 async function requestQuit(): Promise<void> {
   if (confirmingQuit) return
   if (settings.confirmQuit && ptys.count > 0) {
     confirmingQuit = true
     const tabs = ptys.count
-    const busy = [...claudeStatus.values()].filter((s) => s === 'working' || s === 'waiting').length
     let detail = tabs === 1 ? 'A aba aberta será fechada.' : `As ${tabs} abas abertas serão fechadas.`
-    if (busy) detail += busy === 1 ? ' Uma sessão do Claude ainda está trabalhando ou esperando você.' : ` ${busy} sessões do Claude ainda estão trabalhando ou esperando você.`
+    const busy = busyText()
+    if (busy) detail += ` ${busy}`
     const ok = await confirm({ message: 'Sair do Baton?', detail, ok: 'Sair', dontAsk: 'confirmQuit' }).finally(() => (confirmingQuit = false))
     if (!ok) return
   }
@@ -349,6 +372,11 @@ function registerIpc(): void {
   ipcMain.handle('claude:accounts', (): Record<string, ProfileAccount> =>
     Object.fromEntries(settings.profiles.map((p) => [p.id, accountOf(p)]))
   )
+
+  ipcMain.handle('update:state', () => updater.current)
+  ipcMain.handle('update:check', () => updater.check(true))
+  ipcMain.handle('update:download', () => updater.download())
+  ipcMain.handle('update:install', () => installUpdate())
 }
 
 app.whenReady().then(async () => {
@@ -362,6 +390,7 @@ app.whenReady().then(async () => {
     (tab, info) => send('claude:info', tab, info)
   )
   registerIpc()
+  updater.start()
   createWindow()
 
   app.on('activate', () => {

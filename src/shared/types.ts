@@ -185,6 +185,31 @@ export interface ContextMenuItem {
   submenu?: ContextMenuItem[]
 }
 
+/** O que mudou numa versão: o texto do release no GitHub, em markdown. */
+export interface ReleaseNotes {
+  version: string
+  date: string
+  notes: string
+}
+
+export interface UpdateState {
+  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready'
+  /** Versão mais nova que a instalada, se houver. */
+  version?: string
+  /** Página do release. */
+  url?: string
+  /** Todas as versões depois da instalada, da mais nova para a mais antiga. */
+  releases: ReleaseNotes[]
+  /** Dá para baixar e trocar o app por aqui; senão, só abrindo a página do release. */
+  canInstall?: boolean
+  /** Download, de 0 a 100. */
+  progress?: number
+  error?: string
+  checkedAt?: number
+  /** O app acabou de ser atualizado para esta versão. */
+  installed?: string
+}
+
 export type MenuCommand =
   | 'new-tab'
   | 'close-tab'
@@ -208,6 +233,7 @@ export type MenuCommand =
   | 'resume'
   | 'closed-tabs'
   | 'switch-account'
+  | 'check-update'
   | 'focus-next-pane'
   | 'focus-prev-pane'
   | `tab-${number}`

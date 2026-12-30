@@ -10,6 +10,8 @@ export interface SettingsPanelOptions {
   get(): Settings
   update(patch: Partial<Settings>): void
   accounts: AccountsOptions
+  /** Procura uma versão nova; devolve o texto a mostrar quando não há. */
+  checkUpdate(): Promise<string | null>
   /** Abre já rolado até as contas. */
   showAccounts?: boolean
 }
@@ -132,6 +134,22 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     ['Mudar a ordem das abas', 'arrastar'],
     ['Configurações', isMac ? '⌘,' : 'Ctrl+,']
   ]
+
+  const versionText = h('span', { role: 'status' }, `Baton ${opts.info.version}${opts.info.packaged ? '' : ' (rodando do código)'}`)
+  const updateButton = h(
+    'button',
+    {
+      class: 'btn secondary small',
+      onclick: async () => {
+        updateButton.disabled = true
+        versionText.textContent = 'Procurando atualizações…'
+        const text = await opts.checkUpdate()
+        if (text) versionText.textContent = text
+        updateButton.disabled = false
+      }
+    },
+    'Procurar atualizações'
+  )
 
   const panel = h(
     'div',
@@ -292,7 +310,7 @@ export function openSettings(root: HTMLElement, opts: SettingsPanelOptions): voi
     h('h3', {}, 'Atalhos'),
     h('div', { class: 'shortcuts' }, ...shortcuts.flatMap(([label, keys]) => [h('span', {}, label), h('kbd', {}, keys)])),
 
-    h('p', { class: 'settings-version' }, `Baton ${opts.info.version}${opts.info.packaged ? '' : ' (rodando do código)'}`)
+    h('div', { class: 'settings-version' }, versionText, updateButton)
   )
 
   const backdrop = h('div', {

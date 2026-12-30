@@ -85,7 +85,7 @@ npm install
 npm run install:mac   # compila e instala em Aplicativos (Spotlight, Launchpad e Dock)
 ```
 
-Feche o Baton antes de rodar o `install:mac`; rode de novo para atualizar. O app é assinado só localmente (ad-hoc), o que basta nesta máquina.
+Feche o Baton antes de rodar o `install:mac`. O app é assinado só localmente (ad-hoc), o que basta nesta máquina. Daí em diante ele se atualiza sozinho: quando sai uma versão, um cartão no pé da barra lateral mostra o que mudou e instala com um clique.
 
 **2. Abra e use como um terminal**
 
@@ -418,7 +418,9 @@ O que mudou em cada versão fica no [CHANGELOG.md](CHANGELOG.md), e a versão do
 npm run release -- minor   # ou patch (correções) / major
 ```
 
-O script sobe a versão, faz o commit e a tag `vX.Y.Z`, manda para o GitHub e cria o release com as notas do CHANGELOG. Precisa da `master` limpa e do "Não lançado" preenchido.
+O script sobe a versão, compila o app, faz o commit e a tag `vX.Y.Z`, manda para o GitHub e cria o release com as notas do CHANGELOG e o app anexado. Precisa de um Mac, do `gh` logado, da `master` limpa e do "Não lançado" preenchido.
+
+O Baton instalado procura versões novas no GitHub ao abrir e a cada 4 horas. Ao atualizar, ele baixa o app do release, confere o SHA-256 e a assinatura, troca o `Baton.app` ao sair e reabre; se a troca falhar, a versão antiga volta. O release leva só a arquitetura do Mac em que foi feito.
 
 ## 🧭 Próximos passos
 

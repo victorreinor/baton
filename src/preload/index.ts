@@ -13,6 +13,7 @@ import type {
   ProfileAccount,
   ResolvedPath,
   Settings,
+  UpdateState,
   Workspace
 } from '@shared/types'
 
@@ -74,7 +75,13 @@ const api = {
   profileAccounts: (): Promise<Record<string, ProfileAccount>> => ipcRenderer.invoke('claude:accounts'),
   hooksInstalled: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:hooks-installed'),
   installHooks: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:install-hooks'),
-  uninstallHooks: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:uninstall-hooks')
+  uninstallHooks: (): Promise<IntegrationState> => ipcRenderer.invoke('claude:uninstall-hooks'),
+
+  updateState: (): Promise<UpdateState> => ipcRenderer.invoke('update:state'),
+  onUpdateState: (cb: (s: UpdateState) => void): Off => on('update:changed', cb),
+  checkUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
+  downloadUpdate: (): Promise<void> => ipcRenderer.invoke('update:download'),
+  installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install')
 }
 
 export type BatonApi = typeof api
