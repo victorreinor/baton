@@ -4,6 +4,9 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Trocar de aba não acumula mais memória de vídeo nem deixa cursores escondidos piscando: antes, o app ficava mais pesado a cada troca (num teste com 32 trocas, de 1,1 GB para 225 MB).
+- Abas escondidas, e a janela minimizada ou coberta, recebem a saída uma vez por segundo. Ao aparecer, a aba atualiza na hora.
+
 ## 0.6.1 (2026-12-29)
 
 - Menos CPU enquanto o Claude escreve: a saída contínua do terminal é redesenhada até 8 vezes por segundo (4 com o Baton fora de foco), em vez de a cada pedaço que chega. Ao digitar ou rolar, a resposta continua imediata.

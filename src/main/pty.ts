@@ -27,6 +27,8 @@ interface Session {
  */
 const FRAME_FOCUSED = 125
 const FRAME_BLURRED = 250
+/** Aba escondida, ou janela minimizada ou coberta: só mantém o conteúdo em dia. */
+const FRAME_HIDDEN = 1000
 const INTERACTIVE = 500
 /** Um lote só sai depois de uma pausa na saída, para não mostrar um quadro pela metade (até o limite). */
 const SETTLE = 5
@@ -58,6 +60,7 @@ export class PtyManager {
   private sessions = new Map<string, Session>()
   private poll: NodeJS.Timeout
   private frame = FRAME_FOCUSED
+  private visible = new Set<string>()
 
   constructor(private events: PtyEvents) {
     // O nome do processo em primeiro plano (claude, vim, python…) vira o nome da aba.
@@ -84,7 +87,7 @@ export class PtyManager {
       session.lastData = now
       session.buffer += data
       if (data.length < 4096 && QUERY_RE.test(data)) this.schedule(id, session, 0)
-      else if (!session.flushTimer) this.schedule(id, session, this.delay(session, now))
+      else if (!session.flushTimer) this.schedule(id, session, this.delay(id, session, now))
     })
     proc.onExit(({ exitCode }) => {
       clearTimeout(session.flushTimer)
@@ -109,7 +112,19 @@ export class PtyManager {
     this.frame = focused ? FRAME_FOCUSED : FRAME_BLURRED
   }
 
-  private delay(s: Session, now: number): number {
+  /** A aba que aparece recebe na hora o que estava segurado. */
+  setVisible(ids: string[]): void {
+    const before = this.visible
+    this.visible = new Set(ids)
+    for (const id of ids) {
+      const s = this.sessions.get(id)
+      if (s?.flushTimer && !before.has(id)) this.schedule(id, s, 0)
+    }
+  }
+
+  private delay(id: string, s: Session, now: number): number {
+    // As escondidas saem juntas, na virada do segundo: um despertar para todas, não um por aba.
+    if (!this.visible.has(id)) return FRAME_HIDDEN - (now % FRAME_HIDDEN)
     if (now - s.lastInput < INTERACTIVE) return SETTLE
     return Math.max(SETTLE, s.lastFlush + this.frame - now)
   }

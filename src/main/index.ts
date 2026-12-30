@@ -284,6 +284,7 @@ function registerIpc(): void {
     claudeStatus.delete(id)
     ptys.kill(id)
   })
+  ipcMain.on('pty:visible', (_e, ids: string[]) => ptys.setVisible(ids))
   ipcMain.handle('pty:cwd', (_e, id: string) => ptys.cwd(id))
 
   ipcMain.handle('pty:cwds', (_e, ids: string[]) => ptys.cwds(ids))

@@ -262,10 +262,7 @@ export class TerminalView {
     if (!this.webgl) {
       try {
         this.webgl = new WebglAddon()
-        this.webgl.onContextLoss(() => {
-          this.webgl?.dispose()
-          this.webgl = undefined
-        })
+        this.webgl.onContextLoss(() => this.dropWebgl())
         this.term.loadAddon(this.webgl)
       } catch {
         this.webgl = undefined
@@ -285,8 +282,21 @@ export class TerminalView {
 
   hide(): void {
     this.el.hidden = true
-    this.webgl?.dispose()
+    this.dropWebgl()
+  }
+
+  /**
+   * O dispose do addon (0.19) esquece duas coisas, que se acumulam a cada troca de aba: o cronômetro
+   * do cursor continua acordando o app, e a memória de vídeo só volta quando o coletor de lixo passa.
+   */
+  private dropWebgl(): void {
+    const addon = this.webgl
+    if (!addon) return
     this.webgl = undefined
+    const renderer = (addon as unknown as { _renderer?: { _cursorBlinkStateManager?: { clear(): void }; _gl?: WebGL2RenderingContext } })._renderer
+    addon.dispose()
+    renderer?._cursorBlinkStateManager?.clear()
+    renderer?._gl?.getExtension('WEBGL_lose_context')?.loseContext()
   }
 
   focus(): void {
@@ -319,7 +329,7 @@ export class TerminalView {
   dispose(): void {
     this.resizeObserver.disconnect()
     cancelAnimationFrame(this.fitFrame)
-    this.webgl?.dispose()
+    this.dropWebgl()
     this.search.dispose()
     this.term.dispose()
     this.el.remove()

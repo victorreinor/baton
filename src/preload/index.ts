@@ -40,6 +40,8 @@ const api = {
   write: (id: string, data: string): void => ipcRenderer.send('pty:write', id, data),
   resize: (id: string, cols: number, rows: number): void => ipcRenderer.send('pty:resize', id, cols, rows),
   kill: (id: string): void => ipcRenderer.send('pty:kill', id),
+  /** Abas que aparecem na tela agora (nenhuma com a janela minimizada ou coberta). */
+  setVisible: (ids: string[]): void => ipcRenderer.send('pty:visible', ids),
   cwd: (id: string): Promise<string | undefined> => ipcRenderer.invoke('pty:cwd', id),
   cwds: (ids: string[]): Promise<Record<string, string>> => ipcRenderer.invoke('pty:cwds', ids),
   onData: (cb: (id: string, data: string) => void): Off => on('pty:data', cb),

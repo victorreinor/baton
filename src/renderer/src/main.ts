@@ -359,6 +359,14 @@ function layout(focus = true): void {
     } else v.hide()
   }
   terminalsEl.classList.toggle('is-split', !!split)
+  syncVisible()
+}
+
+/** Avisa quais abas aparecem: a saída das outras chega em lotes de 1 s. */
+function syncVisible(): void {
+  const split = validSplit()
+  const shown = split ? [split.a, split.b] : ws.activeTabId ? [ws.activeTabId] : []
+  api.setVisible(document.hidden ? [] : shown)
 }
 
 function activate(id: string): void {
@@ -1710,6 +1718,7 @@ async function init(): Promise<void> {
     if (!document.hidden) void syncTabs()
   }, 2500)
   document.addEventListener('visibilitychange', () => {
+    syncVisible()
     if (!document.hidden) void syncTabs()
   })
 
