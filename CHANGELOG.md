@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+## 0.6.0 (2026-12-29)
+
 - O Baton avisa quando sai uma versão nova: um cartão no pé da barra lateral mostra o que mudou, baixa a atualização e reinicia o app já atualizado. Também dá para procurar em **Baton → Procurar atualizações…**, na paleta e no rodapé das configurações.
 - Várias contas do Claude, cada uma com o próprio login: em **Configurações → Contas do Claude**, adicione uma conta (por exemplo, pessoal além da do trabalho) e clique em **Entrar**. Cada aba abre numa conta, escolhida pela pasta, e dá para trocar pelo botão do cabeçalho.
 - <kbd>⌘⇧A</kbd> troca a conta da aba sem logout: o Claude volta na conta nova, na mesma conversa (dá para desligar nas configurações).
