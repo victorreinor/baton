@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+## 0.6.2 (2026-12-30)
+
 - Trocar de aba não acumula mais memória de vídeo nem deixa cursores escondidos piscando: antes, o app ficava mais pesado a cada troca (num teste com 32 trocas, de 1,1 GB para 225 MB).
 - Abas escondidas, e a janela minimizada ou coberta, recebem a saída uma vez por segundo. Ao aparecer, a aba atualiza na hora.
 
