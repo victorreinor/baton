@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Ao aceitar um pedido de permissão, a aba volta para "trabalhando" na hora. Antes, ficava em "esperando você" até o comando terminar (e, se ele falhasse, até o passo seguinte do Claude).
+
 ## 0.6.3 (2026-12-31)
 
 - Publicar um artifact não deixa mais a aba presa em "tarefa rodando": o Claude Code fica observando os comentários dele, e o Baton contava isso como trabalho. Agora a aba mostra "terminou" e o aviso chega na hora.

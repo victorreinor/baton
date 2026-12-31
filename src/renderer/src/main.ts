@@ -25,6 +25,7 @@ interface Runtime {
   turnStart?: number
   turnEnd?: number
   waitingSince?: number
+  resumeTimer?: number
   /** Tipos das tarefas que o Claude deixou rodando em segundo plano ao parar (agente, shell...). */
   background?: string[]
 }
@@ -92,6 +93,9 @@ function isClaude(id: string): boolean {
 function cleanTitle(raw: string): string {
   return raw.replace(/^[^\p{L}\p{N}]+/u, '').trim()
 }
+
+/** O Claude gira o símbolo do título enquanto trabalha ("◐ Corrigir login") e deixa "✳" parado ou num pedido de permissão. */
+const titleIsWorking = (raw: string): boolean => /^(?!✳)\p{S}\s/u.test(raw)
 
 function tabLabel(t: TabInfo): string {
   if (t.customName) return t.customName
@@ -315,6 +319,7 @@ function viewFor(t: TabInfo): TerminalView {
     showTip,
     onTitle: (raw) => {
       const r = runtime(t.id)
+      resumeFromTitle(t.id, raw)
       const title = cleanTitle(raw) || undefined
       if (title === r.title) return
       r.title = title
@@ -702,6 +707,20 @@ function setStatus(id: string, status: ClaudeStatus | null, background: string[]
   if (status === 'waiting' || (status === 'done' && !background.length)) notify(t, status)
   queueRender()
   updateBadge()
+}
+
+/**
+ * Nenhum hook avisa que o pedido de permissão foi aceito: o próximo só vem quando a ferramenta termina,
+ * o que pode levar minutos. O título volta a girar na hora, então é ele que tira a aba do "esperando você".
+ * A espera curta descarta um título antigo que chega atrasado, junto com o "✳", numa aba escondida.
+ */
+function resumeFromTitle(id: string, raw: string): void {
+  const r = runtime(id)
+  clearTimeout(r.resumeTimer)
+  if (r.status !== 'waiting' || !titleIsWorking(raw)) return
+  r.resumeTimer = window.setTimeout(() => {
+    if (rt.get(id)?.status === 'waiting') setStatus(id, 'working')
+  }, 300)
 }
 
 function notify(t: TabInfo, status: ClaudeStatus): void {
