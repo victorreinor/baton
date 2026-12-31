@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+## 0.6.3 (2026-12-31)
+
 - Publicar um artifact não deixa mais a aba presa em "tarefa rodando": o Claude Code fica observando os comentários dele, e o Baton contava isso como trabalho. Agora a aba mostra "terminou" e o aviso chega na hora.
 - O cabeçalho mostra um status só, igual ao da barra lateral: "2 shells rodando" enquanto houver algo em segundo plano, e "terminou" quando acabar.
 
