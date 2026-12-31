@@ -4,6 +4,9 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- Publicar um artifact não deixa mais a aba presa em "tarefa rodando": o Claude Code fica observando os comentários dele, e o Baton contava isso como trabalho. Agora a aba mostra "terminou" e o aviso chega na hora.
+- O cabeçalho mostra um status só, igual ao da barra lateral: "2 shells rodando" enquanto houver algo em segundo plano, e "terminou" quando acabar.
+
 ## 0.6.2 (2026-12-30)
 
 - Trocar de aba não acumula mais memória de vídeo nem deixa cursores escondidos piscando: antes, o app ficava mais pesado a cada troca (num teste com 32 trocas, de 1,1 GB para 225 MB).

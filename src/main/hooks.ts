@@ -223,13 +223,20 @@ function statusFor(payload: Record<string, unknown>, previous: ClaudeStatus | un
 /**
  * Os tipos das tarefas ainda rodando quando o Claude parou (agente, shell, monitor...). Quando elas
  * acabam, o Claude acorda sozinho e manda outro Stop, com a lista atualizada.
+ *
+ * Ao publicar um artifact, o Claude Code passa a observar os comentários dele. Isso chega como um
+ * monitor sem comando que só acaba com a sessão: não é trabalho, então não conta.
  */
 function backgroundOf(payload: Record<string, unknown>): string[] {
   const event = payload.hook_event_name
   if ((event !== 'Stop' && event !== 'StopFailure') || !Array.isArray(payload.background_tasks)) return []
   return payload.background_tasks
-    .filter((t) => t && (t.status === 'running' || t.status === 'pending'))
+    .filter((t) => t && (t.status === 'running' || t.status === 'pending') && !isArtifactWatch(t))
     .map((t) => String(t.type ?? ''))
+}
+
+function isArtifactWatch(t: Record<string, unknown>): boolean {
+  return t.type === 'monitor' && !t.command && String(t.description ?? '').startsWith('live updates for artifact ')
 }
 
 export function startHookServer(

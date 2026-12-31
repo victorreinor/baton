@@ -1350,6 +1350,7 @@ function renderHeader(): void {
   }
   const r = rt.get(t.id)
   const project = projectOf(t)
+  const background = backgroundText(r)
   const meta = [r?.cwd ? tilde(r.cwd) : tilde(project?.path ?? ''), r?.branch, shellName()].filter(Boolean).join('  ·  ')
   headerEl.replaceChildren(
     h(
@@ -1360,8 +1361,7 @@ function renderHeader(): void {
         { class: 'header-title' },
         h('span', { class: 'header-project' }, `${project?.name ?? ''} /`),
         h('h1', {}, tabLabel(t)),
-        r?.status ? h('span', { class: `pill ${r.status}` }, STATUS_TEXT[r.status]) : null,
-        backgroundText(r) ? h('span', { class: 'pill working' }, backgroundText(r)) : null
+        r?.status ? h('span', { class: `pill ${background ? 'working' : r.status}` }, background ?? STATUS_TEXT[r.status]) : null
       ),
       h('div', { class: 'header-meta mono' }, meta)
     ),
