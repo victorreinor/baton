@@ -4,6 +4,8 @@ As versões seguem o [versionamento semântico](https://semver.org/lang/pt-BR/):
 
 ## Não lançado
 
+- A divisão entre o terminal e o editor volta a ser arrastável quando a janela está menor do que na última vez em que você a ajustou. Antes, a barra sumia e o editor passava da borda da janela.
+
 ## 0.6.4 (2026-12-31)
 
 - Ao aceitar um pedido de permissão, a aba volta para "trabalhando" na hora. Antes, ficava em "esperando você" até o comando terminar (e, se ele falhasse, até o passo seguinte do Claude).

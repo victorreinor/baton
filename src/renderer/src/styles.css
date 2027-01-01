@@ -806,6 +806,7 @@ body.unfocused .tab-name .marquee {
 /* ---------- editor ---------- */
 
 .splitter {
+  flex: none;
   width: 5px;
   margin: 0 -2px;
   z-index: 2;
@@ -826,7 +827,8 @@ body.unfocused .tab-name .marquee {
 }
 
 .editor {
-  flex: none;
+  /* Encolhe se a largura salva não couber na janela; senão passaria da borda. */
+  flex: 0 1 auto;
   width: 46%;
   min-width: 320px;
   display: flex;
